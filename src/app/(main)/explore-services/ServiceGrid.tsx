@@ -40,7 +40,7 @@ const listCss = css({ display: "flex", flexDirection: "column", gap: "12px" });
 const gridWrapCss = css({ minH: "800px" });
 const gridCss = css({
   display: "grid",
-  gridTemplateColumns: { base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" },
+  gridTemplateColumns: { base: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" },
   gap: "24px",
 });
 

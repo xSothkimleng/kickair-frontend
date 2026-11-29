@@ -15,7 +15,9 @@ import { Conversation } from "@/types/message";
 
 export type MessagesRole = "client" | "freelancer";
 
-const pageCss = css({ minH: "100vh", bg: "canvas" });
+// The page fills exactly the screen under the sticky top bar (48px) and never scrolls itself;
+// only the conversation list and the chat scroll inside. The footer is hidden here (FooterGate).
+const pageCss = css({ h: "calc(100dvh - 48px)", display: "flex", flexDirection: "column", overflow: "hidden", bg: "canvas" });
 const headerCss = css({
   bg: "surface",
   borderBottomWidth: "1px",
@@ -31,10 +33,10 @@ const backCss = css(iconButton.raw({ size: "sm" }), {
   "& svg": { color: "ink" },
 });
 const titleCss = css({ textStyle: "title", fontWeight: 600, color: "ink" });
-const bodyCss = css({ maxW: "1440px", mx: "auto", p: { base: "12px", md: "24px" } });
+const bodyCss = css({ flex: 1, minH: 0, w: "100%", boxSizing: "border-box", maxW: "1440px", mx: "auto", p: { base: "12px", md: "24px" } });
 const panelCss = css({
   display: "flex",
-  h: { base: "calc(100dvh - 150px)", md: "calc(100vh - 180px)" },
+  h: "100%",
   bg: "surface",
   borderRadius: "card",
   borderWidth: "1px",

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { css, cx } from "styled-system/css";
-import { Check, Wallet } from "lucide-react";
+import { Check, Download, Wallet } from "lucide-react";
 import { api, type AdminTransaction } from "@/lib/api";
 import { useCommissionRate } from "@/hooks/useCommissionRate";
 import { useAdminAction, useFinanceStats, useTransactions, useWithdrawals } from "./queries";
@@ -53,6 +53,24 @@ export default function FinancePage() {
   const prow = [...(payouts.data?.data.data ?? [])].sort((a, b) => (pf === "pending" ? +new Date(a.created_at) - +new Date(b.created_at) : 0));
   const trow = txns.data?.data.data ?? [];
   const s = stats.data;
+
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const { blob, filename } = await api.exportAdminTransactions(type || undefined);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast("Export downloaded. Open it in Excel.");
+    } catch (err) { toast(errorMessage(err), "error"); }
+    finally { setExporting(false); }
+  };
 
   const confirmApprove = async () => {
     if (!paying) return;
@@ -125,7 +143,13 @@ export default function FinancePage() {
                 {Object.keys(txnLabel).map((t) => <option key={t} value={t}>{txnLabel[t]!.label}</option>)}
               </Select>
             </div>
-            {txns.data ? <span className={text({ size: "meta", tone: 3 })}>{txns.data.data.meta.total.toLocaleString("en-US")} transactions</span> : null}
+            <div className={row({ gap: 3 })}>
+              {txns.data ? <span className={text({ size: "meta", tone: 3 })}>{txns.data.data.meta.total.toLocaleString("en-US")} transactions</span> : null}
+              {/* Every row with every detail, for analysing in Excel (follows the Type filter). */}
+              <Btn size="sm" disabled={exporting} onClick={handleExport}>
+                {exporting ? "Preparing…" : <><Download size={14} />Export to Excel</>}
+              </Btn>
+            </div>
           </div>
           <Panel>
             {txns.isLoading ? <Loading /> : txns.isError ? <ErrorState onRetry={() => txns.refetch()} /> : trow.length === 0 ? <EmptyState icon={<Wallet size={20} />} title="No transactions" body="Wallet movements appear here as orders are paid and completed." /> : (

@@ -1,6 +1,7 @@
 import Footer from "@/components/layout/main/Footer";
 import Navbar from "@/components/layout/main/navbar";
 import GlobalNotificationToast from "@/components/layout/GlobalNotificationToast";
+import FooterGate from "@/components/layout/main/FooterGate";
 
 export default function RootLayout({
   children,
@@ -12,7 +13,7 @@ export default function RootLayout({
       <Navbar />
       <GlobalNotificationToast />
       {children}
-      <Footer />
+      <FooterGate><Footer /></FooterGate>
     </div>
   );
 }

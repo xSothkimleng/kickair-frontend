@@ -118,15 +118,6 @@ const ctaOutlineCss = css({
   _hover: { borderColor: "rgba(0,0,0,0.2)", bg: "white" },
   _disabled: { bg: "white", borderColor: "rgba(0,0,0,0.12)", color: "rgba(0,0,0,0.26)" },
 });
-const ctaGreyCss = css({
-  p: "5px 15px",
-  bg: "rgba(0,0,0,0.04)",
-  color: "black",
-  borderWidth: "1px",
-  borderStyle: "solid",
-  borderColor: "rgba(0,0,0,0.15)",
-  _hover: { bg: "rgba(0,0,0,0.07)", borderColor: "rgba(0,0,0,0.25)" },
-});
 
 const cardCss = css({
   bg: "surface",
@@ -213,6 +204,18 @@ const roundBtnCss = css({
   _hover: { bg: "rgba(0,0,0,0.02)" },
   "& svg": { display: "block" },
   "&[data-active]": { bg: "#ffebee", borderColor: "#ffcdd2", color: "#f44336", _hover: { bg: "#ffebee" } },
+});
+
+// Share: an outlined pill with icon + word, the same shape as the page's other pill buttons.
+const shareBtnCss = css({
+  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px",
+  boxSizing: "border-box", h: "40px", px: "16px", m: 0,
+  borderRadius: "pill", borderWidth: "1px", borderStyle: "solid", borderColor: "hairlineStrong",
+  bg: "white", color: "ink", textStyle: "ui", fontWeight: 500, cursor: "pointer", flexShrink: 0,
+  transition: "background-color .25s, border-color .25s",
+  _hover: { bg: "surface2", borderColor: "ink3" },
+  _focusVisible: { outline: "none", boxShadow: "focusRing" },
+  "& svg": { display: "block", flexShrink: 0 },
 });
 
 /* ── freelancer card ───────────────────────────────────────────────────────── */
@@ -651,8 +654,9 @@ export function ServiceDetailPage({ serviceId }: ServiceDetailPageProps) {
                     <Heart size={24} className={isFavorite ? css({ fill: "currentcolor" }) : undefined} />
                   </button>
                 )}
-                <button type='button' aria-label='Share' onClick={() => sharePage(service.title)} className={roundBtnCss}>
-                  <Share2 size={24} />
+                <button type='button' onClick={() => sharePage(service.title)} className={shareBtnCss}>
+                  <Share2 size={16} />
+                  Share
                 </button>
               </div>
             </div>
@@ -908,16 +912,8 @@ export function ServiceDetailPage({ serviceId }: ServiceDetailPageProps) {
                             Continue (${Number(selectedPricing.price_raw).toFixed(2)})
                           </button>
                         )}
+                        {/* A client can request as many custom orders on a service as they like (X4). */}
                         {!isOwnService && service.custom_orders_enabled && (
-                          service.my_active_custom_order ? (
-                            <button
-                              type='button'
-                              onClick={() => router.push(`/dashboard/custom-orders/${service.my_active_custom_order!.id}`)}
-                              className={cx(ctaCss, ctaGreyCss)}>
-                              <Receipt size={20} />
-                              View your custom order
-                            </button>
-                          ) : (
                             <button
                               type='button'
                               disabled={listingChanged}
@@ -933,7 +929,6 @@ export function ServiceDetailPage({ serviceId }: ServiceDetailPageProps) {
                               <Receipt size={20} />
                               Request a Custom Order
                             </button>
-                          )
                         )}
                         <button
                           type='button'

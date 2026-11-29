@@ -42,7 +42,7 @@ export function FreelancerListCard({ profile }: FreelancerListCardProps) {
         {/* Main content */}
         <div className={css({ flex: 1, minW: 0 })}>
           <div className={topRow}>
-            <span className={k.name}>{name}</span>
+            <span className={k.name} title={name}>{name}</span>
             {profile.location && (
               <span className={cx(k.row, css({ gap: "4px", color: "ink3" }))}>
                 <MapPin size={13} />

@@ -3,8 +3,15 @@
 import { useEffect, useState } from "react";
 import { BellOff, BellPlus, BellRing } from "lucide-react";
 import { css } from "styled-system/css";
-import { Button, Spinner, Tooltip } from "@/components/ds";
-import { isSupported, getPermission, isSubscribed, subscribe, unsubscribe } from "@/lib/webPush";
+import { Button, Spinner, Tooltip, toast } from "@/components/ds";
+import { isConfigured, isSupported, getPermission, isSubscribed, subscribe, unsubscribe } from "@/lib/webPush";
+
+// Panda reads a tooltip's `content` prop as the CSS `content` property (it even follows
+// these constants), and a straight apostrophe breaks its stylesheet step: use ’ in them.
+const TIP_NOT_READY = "Browser notifications aren’t switched on for KickAir yet. You still get every notification here and in the bell.";
+const TIP_BLOCKED = "Notifications are blocked for this site. Click the lock icon next to the address bar and allow Notifications, then reload.";
+const TIP_ON = "You’ll get native browser notifications even when this tab is in the background. Click to turn off.";
+const TIP_OFF = "Get native browser notifications from KickAir, even when this tab is in the background.";
 
 // span so the tooltip works on a disabled button
 const disabledWrapCss = css({ display: "inline-flex" });
@@ -30,9 +37,23 @@ export default function PushToggle() {
 
   if (!supported || enabled === null) return null;
 
+  // The site was built without its push key: say so instead of a button that does nothing.
+  if (!isConfigured()) {
+    return (
+      <Tooltip content={TIP_NOT_READY}>
+        <span className={disabledWrapCss}>
+          <Button size='sm' variant='outline' disabled>
+            <BellOff size={16} />
+            Browser notifications not available yet
+          </Button>
+        </span>
+      </Tooltip>
+    );
+  }
+
   if (denied) {
     return (
-      <Tooltip content='Notifications are blocked for this site. Click the lock icon next to the address bar and allow Notifications, then reload.'>
+      <Tooltip content={TIP_BLOCKED}>
         <span className={disabledWrapCss}>
           <Button size='sm' variant='outline' disabled>
             <BellOff size={16} />
@@ -52,22 +73,21 @@ export default function PushToggle() {
       } else {
         const ok = await subscribe();
         setEnabled(ok);
-        setDenied(getPermission() === "denied");
+        const permission = getPermission();
+        setDenied(permission === "denied");
+        // The browser's question was closed without an answer: tell them what to do.
+        if (!ok && permission === "default") toast.error("Choose Allow when your browser asks, to turn on browser notifications.");
       }
     } catch {
-      // Leave the current state — the user can retry.
+      // Leave the current state; the user can retry.
+      toast.error("Browser notifications couldn't be turned on. Please try again.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Tooltip
-      content={
-        enabled
-          ? "You'll get native browser notifications even when this tab is in the background. Click to turn off."
-          : "Get native browser notifications from KickAir, even when this tab is in the background."
-      }>
+    <Tooltip content={enabled ? TIP_ON : TIP_OFF}>
       <Button size='sm' variant={enabled ? "outline" : "solid"} onClick={handleClick} disabled={busy}>
         {busy ? <Spinner size={14} /> : enabled ? <BellRing size={16} /> : <BellPlus size={16} />}
         {enabled ? "Browser notifications on" : "Enable browser notifications"}

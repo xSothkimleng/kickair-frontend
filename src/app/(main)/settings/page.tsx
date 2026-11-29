@@ -1,5 +1,6 @@
 "use client";
 
+import { NAME_MAX } from "@/lib/limits";
 import * as React from "react";
 import {
   AlertTriangle,
@@ -997,7 +998,7 @@ export default function SettingsPage() {
           description={hasEmail ? "Your name and contact email." : "Your name and account contacts."}
         >
           <div className={infoGrid({ twoUp: hasEmail })}>
-            <TextInput label="Full name" required value={name} onChange={setName} />
+            <TextInput label="Full name" required value={name} onChange={setName} maxLength={NAME_MAX} />
             {hasEmail && (
               <div>
                 <div className={labelRow}>

@@ -688,7 +688,10 @@ class ApiClient {
 
   async getJobPosts(filters: JobPostFilters = {}): Promise<PaginatedResponse<JobPost>> {
     const params = new URLSearchParams();
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
     if (filters.category_id) params.set("category_id", String(filters.category_id));
+    filters.category_ids?.forEach(id => params.append("category_ids[]", String(id)));
+    if (filters.sort && filters.sort !== "newest") params.set("sort", filters.sort);
     // A range typed the wrong way round (min above max) still means that range.
     const swapped = !!filters.budget_min && !!filters.budget_max && filters.budget_min > filters.budget_max;
     const budgetMin = swapped ? filters.budget_max : filters.budget_min;
@@ -808,6 +811,22 @@ class ApiClient {
   async getAdminStats(): Promise<AdminStats> {
     const response = await this.get("/api/admin/stats");
     return response.data;
+  }
+
+  /** Every transaction (with the same type filter as the list) as a CSV file that opens in Excel. */
+  async exportAdminTransactions(type?: string): Promise<{ blob: Blob; filename: string }> {
+    const token = this.getToken();
+    const q = type ? `?type=${encodeURIComponent(type)}` : "";
+    const res = await fetch(`${API_URL}/api/admin/transactions/export${q}`, {
+      headers: { Authorization: token ? `Bearer ${token}` : "", Accept: "text/csv" },
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.message || "The export failed.");
+    }
+    const disposition = res.headers.get("content-disposition") ?? "";
+    const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? "kickair-transactions.csv";
+    return { blob: await res.blob(), filename };
   }
 
   async getAdminTransactions(page = 1, type?: string, status?: string, userId?: number): Promise<AdminTransactionsResponse> {
@@ -951,6 +970,27 @@ class ApiClient {
       throw new Error(json?.message || "Download failed.");
     }
     return res.blob();
+  }
+
+  // Deadlines: the freelancer asks for more time, the client answers; a Late order gets a new deadline.
+  async requestOrderExtension(orderId: number, until: string, reason: string): Promise<Order> {
+    const response = await this.post(`/api/orders/${orderId}/extension`, { until, reason });
+    return response.data;
+  }
+
+  async acceptOrderExtension(orderId: number): Promise<Order> {
+    const response = await this.post(`/api/orders/${orderId}/extension/accept`, {});
+    return response.data;
+  }
+
+  async declineOrderExtension(orderId: number): Promise<Order> {
+    const response = await this.post(`/api/orders/${orderId}/extension/decline`, {});
+    return response.data;
+  }
+
+  async setOrderDeadline(orderId: number, dueDate: string): Promise<Order> {
+    const response = await this.post(`/api/orders/${orderId}/deadline`, { due_date: dueDate });
+    return response.data;
   }
 
   async requestRevision(orderId: number, revisionNote: string): Promise<Order> {

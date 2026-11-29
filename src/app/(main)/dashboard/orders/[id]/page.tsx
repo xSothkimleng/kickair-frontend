@@ -1,5 +1,6 @@
 "use client";
 
+import OrderDeadlinePanel from "@/components/dashboard/OrderDeadlinePanel";
 import { useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@/lib/queryKeys";
@@ -17,6 +18,7 @@ import {
   X as CloseIcon,
   Scale as ScaleIcon,
   Clock as ClockIcon,
+  Info as InfoIcon,
 } from "lucide-react";
 import { Spinner } from "@/components/ds";
 import { BareModal } from "@/components/ds/BareModal";
@@ -41,7 +43,7 @@ import { useAuth } from "@/components/context/AuthContext";
 import DisputeSettlementRows from "@/components/dashboard/DisputeSettlementRows";
 import OrderRecord, { requestDetailsOf } from "@/components/dashboard/OrderRecord";
 import { MONEY, autoApproveClientNote } from "@/lib/moneyTerms";
-import { formatAmount, formatDeadline, revisionsText } from "@/lib/format";
+import { formatAmount, formatDeadline, revisionsText, revisionsUsedText } from "@/lib/format";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 // (the CARD / SEC_LABEL / BTN_* objects now live in `dashboard/orderPageKit`)
@@ -49,6 +51,7 @@ import { formatAmount, formatDeadline, revisionsText } from "@/lib/format";
 const STATUS_MAP: Record<OrderStatus, { label: string; bgcolor: string; color: string }> = {
   pending:            { label: "Pending",            bgcolor: "#F1F5F9", color: "#64748B" },
   active:             { label: "Active",             bgcolor: "#EFF6FF", color: "#2563EB" },
+  late:               { label: "Late",               bgcolor: "#FFF7ED", color: "#C2410C" },
   delivered:          { label: "Delivered",          bgcolor: "#EFF6FF", color: "#2563EB" },
   revision_requested: { label: "Revision Requested", bgcolor: "#FFF7ED", color: "#C2410C" },
   disputed:           { label: "Disputed",           bgcolor: "#FEF2F2", color: "#DC2626" },
@@ -364,13 +367,15 @@ export default function ClientOrderDetailPage() {
       ? order.proposal?.timeline_days
       : parseInt(String(pricingOption?.delivery_time ?? ""));
   const revisions = revisionsText(isCustom ? order.custom_order?.revisions : pricingOption?.revisions);
+  // Revisions are counted against the package: none left → no Request Revision button.
+  const revisionsLeft = order.revisions_allowed == null ? null : Math.max(0, order.revisions_allowed - (order.revisions_used ?? 0));
   const canReview = user?.is_client && order.status === "completed" && !order.review;
   const hasReview = order.status === "completed" && order.review;
   const canSubmitEvidence =
     order.status === "disputed" && order.dispute?.status === "open" && !order.dispute.client_statement;
   // The actions card only renders when it has something in it — e.g. nothing for the client
   // to do while a revision is pending, or once their dispute evidence is in.
-  const hasActions = ["delivered", "active", "completed", "cancelled", "pending"].includes(order.status) || canSubmitEvidence;
+  const hasActions = ["delivered", "active", "late", "completed", "cancelled", "pending"].includes(order.status) || canSubmitEvidence;
 
   return (
     <div className={pageCss}>
@@ -456,7 +461,7 @@ export default function ClientOrderDetailPage() {
               {[
                 { k: "Price", v: `$${formatAmount(paidPrice)}` },
                 { k: "Delivery", v: !isNaN(deliveryDays as number) ? `${deliveryDays} day${deliveryDays !== 1 ? "s" : ""}` : "N/A" },
-                { k: "Revisions", v: !isJobBased ? revisions : "N/A" },
+                { k: "Revisions", v: !isJobBased ? revisionsUsedText(order.revisions_allowed, order.revisions_used, revisions) : "N/A" },
               ].map(({ k, v }) => (
                 <div key={k} className={tileCss}>
                   <p className={tileLabelCss}>{k}</p>
@@ -517,6 +522,9 @@ export default function ClientOrderDetailPage() {
                     {order.review.comment && (
                       <p className={bodyTextCss}>{order.review.comment}</p>
                     )}
+                    {order.review.is_automatic && (
+                      <p className={mutedSmallCss}>Given automatically: you didn&apos;t leave a review in time, so the freelancer received 5 stars.</p>
+                    )}
                   </div>
                 </>
               )}
@@ -524,6 +532,11 @@ export default function ClientOrderDetailPage() {
               {canReview && (
                 <>
                   <p className={fieldLabelCss}>Leave a review</p>
+                  {order.review_due_at && (
+                    <p className={mutedSmallCss}>
+                      Leave a review by {new Date(order.review_due_at).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. If you don&apos;t, the freelancer automatically gets 5 stars.
+                    </p>
+                  )}
                   <div className={css({ display: "flex", flexDirection: "column", "& > :not(style) ~ :not(style)": { marginTop: "12px" } })}>
                     <InteractiveStars value={rating} onChange={setRating} />
                     <PageTextArea minRows={2} placeholder="Share your experience (optional)" value={comment} onChange={setComment} />
@@ -539,6 +552,9 @@ export default function ClientOrderDetailPage() {
             </div>
           )}
 
+          {/* ── Deadline: the date, asking for more time, and the client's choice once it passed ── */}
+          <OrderDeadlinePanel order={order} viewer="client" onChanged={fetchOrder} />
+
           {/* ── Section 6: Actions ── */}
           {hasActions && (
             <div className={actionsBarCss}>
@@ -549,14 +565,31 @@ export default function ClientOrderDetailPage() {
                   <p>{autoApproveClientNote(formatDeadline(order.auto_approve_at))}</p>
                 </div>
               )}
+              {order.status === "delivered" && revisionsLeft === 0 && (
+                <div className={statusNoteCss}>
+                  <InfoIcon size={16} />
+                  <p>{order.revisions_allowed === 0
+                    ? "This order includes no revisions. Approve the work, or open a dispute if it isn't what was agreed."
+                    : `You've used all ${order.revisions_allowed} revisions included in this order. Approve the work, or open a dispute if it isn't what was agreed.`}</p>
+                </div>
+              )}
               {order.status === "delivered" && (
                 <div className={css({ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", "& > :not(style) ~ :not(style)": { marginLeft: "10px" } })}>
                   <button type="button" onClick={() => setDisputeOpen(true)} className={pageBtn({ look: "danger" })}>Open Dispute</button>
-                  <button type="button" onClick={() => setRevisionOpen(true)} className={pageBtn({ look: "outline" })}>Request Revision</button>
+                  {revisionsLeft !== 0 && (
+                    <button type="button" onClick={() => setRevisionOpen(true)} className={pageBtn({ look: "outline" })}>Request Revision</button>
+                  )}
                   <button type="button" disabled={submitting} onClick={handleApprove} className={pageBtn({ look: "primary" })}>
                     <span className={startIconCss}>{submitting ? <Spinner size={14} /> : <CheckIcon size={20} />}</span>
                     Approve &amp; Release Payment
                   </button>
+                </div>
+              )}
+
+              {/* late: the deadline choices are in the deadline card above; a dispute stays possible */}
+              {order.status === "late" && (
+                <div className={css({ display: "flex", justifyContent: "flex-end" })}>
+                  <button type="button" onClick={() => setDisputeOpen(true)} className={pageBtn({ look: "danger" })}>Open Dispute</button>
                 </div>
               )}
 
@@ -625,7 +658,7 @@ export default function ClientOrderDetailPage() {
         <div className={dlgHeadCss}>
           <p className={dlgTitleCss}>Request a revision</p>
           <p className={dlgSubCss}>
-            Tell the freelancer what needs to change.{pricingOption?.revisions && Number(pricingOption.revisions) !== -1 ? ` You have ${pricingOption.revisions} revision${Number(pricingOption.revisions) !== 1 ? "s" : ""} included.` : ""}
+            Tell the freelancer what needs to change.{revisionsLeft != null ? ` You have ${revisionsLeft} of ${order.revisions_allowed} revision${order.revisions_allowed !== 1 ? "s" : ""} left.` : ""}
           </p>
         </div>
         <div className={dlgBodyCss}>

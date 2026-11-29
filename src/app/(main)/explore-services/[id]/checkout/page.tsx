@@ -100,7 +100,7 @@ const sellerAvatarCss = css({
   fontWeight: 600,
   color: "ink2",
 });
-const sellerNameCss = css({ fontWeight: 600, textStyle: "body" });
+const sellerNameCss = css({ fontWeight: 600, textStyle: "body", overflowWrap: "anywhere" });
 const sellerRatingCss = css({ textStyle: "meta", fontWeight: 500, color: "ink2" });
 const serviceTitleCss = css({ textStyle: "lead", fontWeight: 500 });
 const tierBoxCss = css({ borderWidth: "1px", borderStyle: "solid", borderColor: "hairline", borderRadius: "tile", p: "16px", mb: "20px" });

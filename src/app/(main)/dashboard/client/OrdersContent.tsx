@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { css } from "styled-system/css";
-import { MessageCircle, BellRing, XCircle, Handshake } from "lucide-react";
+import { css, cx } from "styled-system/css";
+import { MessageCircle, BellRing, XCircle, Handshake, Check } from "lucide-react";
 import { Spinner, toast } from "@/components/ds";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
@@ -20,9 +20,13 @@ import {
   headRowCss, headWrapCss, listBtn, listCss, metaMonoCss, metaMutedCss, metaRowCss, priceCss,
   rightColCss, startIconCss, statusChipCss, subCss, titleCss, titleRowCss,
 } from "@/components/dashboard/orderListKit";
-import { deliveryText, formatAmount, formatUsd } from "@/lib/format";
+import { deliveryText, formatAmount, formatUsd, cancelledByText } from "@/lib/format";
 import { isOfferExpired } from "@/components/customOrders/offerRounds";
 
+// "Cancelled by you / the client / the freelancer" under the Cancelled chip.
+// Four answer buttons on an offer card: two per row on a phone, one row from `md` up.
+const answerCellCss = css({ gridColumn: { base: "span 6", md: "span 3" } });
+const cancelledByCss = css({ display: "block", mt: "4px", textStyle: "micro", color: "ink3", textAlign: "right" });
 const toYmd = (d: Date | null) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "");
 
 const isNewOffer = (r: CustomOrder) => r.status === "offered" && !r.client_read_at;
@@ -31,12 +35,13 @@ const isNewOffer = (r: CustomOrder) => r.status === "offered" && !r.client_read_
 type Row = { kind: "order"; at: string; order: Order } | { kind: "request"; at: string; request: CustomOrder };
 
 // The filter chips, in order, with the words they show (the raw status reads "revision_requested").
-const FILTERS = ["all", "requests", "pending", "active", "delivered", "revision_requested", "disputed", "completed", "cancelled"] as const;
+const FILTERS = ["all", "requests", "pending", "active", "late", "delivered", "revision_requested", "disputed", "completed", "cancelled"] as const;
 const FILTER_LABELS: Record<(typeof FILTERS)[number], string> = {
   all: "All",
   requests: "Requests",
   pending: "Pending",
   active: "Active",
+  late: "Late",
   delivered: "Delivered",
   revision_requested: "Revision",
   disputed: "Disputed",
@@ -113,6 +118,8 @@ export default function OrdersContent() {
         return { bgcolor: "rgba(22, 163, 74, 0.1)", color: "#15803d" };
       case "cancelled":
         return { bgcolor: "rgba(239, 68, 68, 0.1)", color: "#b91c1c" };
+      case "late":
+        return { bgcolor: "rgba(234, 88, 12, 0.12)", color: "#c2410c" };
       default:
         return { bgcolor: "rgba(0,0,0,0.1)", color: "ink2" };
     }
@@ -121,6 +128,7 @@ export default function OrdersContent() {
   const getStatusLabel = (status: OrderStatus) => {
     const labels: Record<OrderStatus, string> = {
       active: "Active",
+      late: "Late",
       pending: "Pending",
       delivered: "Delivered",
       revision_requested: "Revision",
@@ -169,9 +177,9 @@ export default function OrdersContent() {
     router.push(`/dashboard/orders/${order.id}`);
   };
 
-  const handleWithdrawRequest = async (requestId: number) => {
-    // Withdrawing closes the request for good, so it asks first.
-    if (!window.confirm("Withdraw this request? This closes it and cannot be undone.")) return;
+  const handleWithdrawRequest = async (requestId: number, confirmText = "Withdraw this request? This closes it and cannot be undone.") => {
+    // Withdrawing (or declining an offer) closes the request for good, so it asks first.
+    if (!window.confirm(confirmText)) return;
     try {
       setRequestActionLoading(requestId);
       await api.withdrawCustomOrder(requestId);
@@ -319,28 +327,65 @@ export default function OrdersContent() {
 
                     {/* Actions */}
                     <div className={gridCss}>
-                      {/* View Details - always visible; opens the request/offer detail */}
-                      <div className={gridCellCss} style={{ gridColumn: r.status === "pending" || r.status === "offered" ? "span 6" : "span 12" }}>
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/dashboard/custom-orders/${r.id}`)}
-                          className={listBtn({ tone: "grey" })}>
-                          View Details
-                        </button>
-                      </div>
-
-                      {/* Offered: Review offer (accept / decline happens on the detail page) */}
-                      {r.status === "offered" && (
-                        <div className={gridCellCss} style={{ gridColumn: "span 6" }}>
-                          <button
-                            type="button"
-                            onClick={() => router.push(`/dashboard/custom-orders/${r.id}`)}
-                            className={listBtn({ tone: "blue" })}>
-                            <span className={startIconCss}><Handshake size={20} /></span>
-                            {isOfferExpired(r) || r.awaiting === "freelancer" ? "View offer" : "Review offer"}
-                          </button>
-                        </div>
-                      )}
+                      {/* An offer waiting for the client: answer it straight from the card
+                          (Accept → pay, Counter-offer, Decline); View Details stays. */}
+                      {(() => {
+                        const canAnswer = r.status === "offered" && !isOfferExpired(r) && r.awaiting === "client";
+                        if (canAnswer) {
+                          return (
+                            <>
+                              <div className={cx(gridCellCss, answerCellCss)}>
+                                <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}`)} className={listBtn({ tone: "grey" })}>
+                                  View Details
+                                </button>
+                              </div>
+                              <div className={cx(gridCellCss, answerCellCss)}>
+                                <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}?action=pay`)} className={listBtn({ tone: "blue" })}>
+                                  <span className={startIconCss}><Check size={20} /></span>
+                                  Accept
+                                </button>
+                              </div>
+                              {!r.terms_agreed && (
+                                <div className={cx(gridCellCss, answerCellCss)}>
+                                  <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}?action=counter`)} className={listBtn({ tone: "grey" })}>
+                                    <span className={startIconCss}><Handshake size={20} /></span>
+                                    Counter-offer
+                                  </button>
+                                </div>
+                              )}
+                              <div className={cx(gridCellCss, answerCellCss)}>
+                                <button
+                                  type="button"
+                                  disabled={isLoading}
+                                  onClick={() => handleWithdrawRequest(r.id, "Decline this offer? This closes the request and cannot be undone.")}
+                                  className={listBtn({ tone: "red" })}>
+                                  <span className={startIconCss}>{isLoading ? <Spinner size={14} /> : <XCircle size={20} />}</span>
+                                  Decline
+                                </button>
+                              </div>
+                            </>
+                          );
+                        }
+                        return (
+                          <>
+                            {/* View Details - opens the request/offer detail */}
+                            <div className={gridCellCss} style={{ gridColumn: r.status === "pending" || r.status === "offered" ? "span 6" : "span 12" }}>
+                              <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}`)} className={listBtn({ tone: "grey" })}>
+                                View Details
+                              </button>
+                            </div>
+                            {/* An offer the client can't answer right now (expired, or their counter is with the freelancer) */}
+                            {r.status === "offered" && (
+                              <div className={gridCellCss} style={{ gridColumn: "span 6" }}>
+                                <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}`)} className={listBtn({ tone: "blue" })}>
+                                  <span className={startIconCss}><Handshake size={20} /></span>
+                                  View offer
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       {/* Pending: Withdraw the request */}
                       {r.status === "pending" && (
@@ -416,6 +461,9 @@ export default function OrdersContent() {
                     <span className={statusChipCss} style={{ backgroundColor: getStatusColor(order.status).bgcolor, color: getStatusColor(order.status).color }}>
                       {getStatusLabel(order.status)}
                     </span>
+                    {order.status === "cancelled" && cancelledByText(order.cancelled_by, "client") && (
+                      <span className={cancelledByCss}>{cancelledByText(order.cancelled_by, "client")}</span>
+                    )}
                   </div>
                 </div>
 

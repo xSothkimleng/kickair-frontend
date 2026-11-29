@@ -11,6 +11,7 @@ import {
   Pencil,
   LogOut,
   ExternalLink,
+  ArrowRight,
 } from "lucide-react";
 import { css, cx } from "styled-system/css";
 import { Alert, Avatar, Spinner } from "@/components/ds";
@@ -357,6 +358,19 @@ export default function ProposalDetailPage() {
                   className={cx(actionBtn, outlineBtn, dangerOutline)}>
                   <XCircle size={20} />
                   Reject
+                </button>
+              </div>
+            )}
+
+            {/* Hired: the work happens on the order (deliver, dispute) */}
+            {isProposalOwner && proposal.status === "accepted" && proposal.order_id && (
+              <div className={actionRow}>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/dashboard/freelancer/orders/${proposal.order_id}`)}
+                  className={cx(actionBtn, approveBtn)}>
+                  Go to order
+                  <ArrowRight size={20} />
                 </button>
               </div>
             )}

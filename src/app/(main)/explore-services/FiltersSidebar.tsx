@@ -15,13 +15,21 @@ export type Filters = {
   budget: [number, number];
   delivery: "any" | "3" | "7" | "14" | "30";
   rating: "any" | "4.5" | "4.0";
+  /** Only on pages that pass a `skills` list (the Job Board). */
+  skills?: string[];
 };
 
+// One filter panel for every public list, so Explore Services and the Job Board look
+// and behave the same. Sections a page does not need are switched off by props.
 interface FiltersSidebarProps {
   filters: Filters;
   onChange: (next: Filters) => void;
   categories: FilterCategory[];
   budgetMax?: number;
+  /** Adds a "Skills" section with the same search + tick list as Category. */
+  skills?: FilterCategory[];
+  showDelivery?: boolean;
+  showRating?: boolean;
 }
 
 /* ── Section shell ─────────────────────────────────────────────────────────── */
@@ -332,8 +340,40 @@ const subscribeDesktop = (cb: () => void) => {
 const getDesktop = () => window.matchMedia(DESKTOP_MQ).matches;
 const getDesktopServer = () => false;
 
-export default function FiltersSidebar({ filters, onChange, categories, budgetMax = 10000 }: FiltersSidebarProps) {
-  const [catQuery, setCatQuery] = React.useState("");
+/** A searchable tick list (Category, Skills). */
+function CheckList({ items, selected, onToggle, placeholder }: { items: FilterCategory[]; selected: string[]; onToggle: (id: string) => void; placeholder: string }) {
+  const [q, setQ] = React.useState("");
+  const shown = items.filter(c => c.label.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <div className={cx(fieldCss, css({ mb: "8px" }))}>
+        <span className={fieldAdornCss}>
+          <Search size={16} />
+        </span>
+        <input className={fieldInputCss} placeholder={placeholder} value={q} onChange={e => setQ(e.target.value)} />
+      </div>
+      <div className={catListCss}>
+        {shown.map(cat => {
+          const checked = selected.includes(cat.id);
+          return (
+            <ArkCheckbox.Root key={cat.id} checked={checked} onCheckedChange={() => onToggle(cat.id)} className={rowCss}>
+              <ArkCheckbox.Control className={catBoxCss}>
+                <Check size={13} strokeWidth={3} />
+              </ArkCheckbox.Control>
+              <span className={catLabelRowCss}>
+                <ArkCheckbox.Label className={catLabelCss}>{cat.label}</ArkCheckbox.Label>
+                {cat.count != null && <span className={catCountCss}>{cat.count}</span>}
+              </span>
+              <ArkCheckbox.HiddenInput />
+            </ArkCheckbox.Root>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export default function FiltersSidebar({ filters, onChange, categories, budgetMax = 10000, skills, showDelivery = true, showRating = true }: FiltersSidebarProps) {
 
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
 
@@ -342,16 +382,20 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
     set("categories", next);
   };
 
+  const selectedSkills = filters.skills ?? [];
+  const toggleSkill = (id: string) =>
+    set("skills", selectedSkills.includes(id) ? selectedSkills.filter(c => c !== id) : [...selectedSkills, id]);
+
   const reset = () =>
-    onChange({ query: filters.query, categories: [], budget: [0, budgetMax], delivery: "any", rating: "any" });
+    onChange({ query: filters.query, categories: [], budget: [0, budgetMax], delivery: "any", rating: "any", ...(skills ? { skills: [] } : {}) });
 
   const activeCount =
     filters.categories.length +
     (filters.budget[0] !== 0 || filters.budget[1] !== budgetMax ? 1 : 0) +
     (filters.delivery !== "any" ? 1 : 0) +
-    (filters.rating !== "any" ? 1 : 0);
+    (filters.rating !== "any" ? 1 : 0) +
+    selectedSkills.length;
 
-  const filteredCats = categories.filter(c => c.label.toLowerCase().includes(catQuery.toLowerCase()));
   const fmt = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k` : `$${n}`);
 
   const desktop = React.useSyncExternalStore(subscribeDesktop, getDesktop, getDesktopServer);
@@ -398,6 +442,18 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
                 </span>
               );
             })}
+            {selectedSkills.map(id => {
+              const sk = skills?.find(c => c.id === id);
+              if (!sk) return null;
+              return (
+                <span key={`s-${id}`} className={chipCss}>
+                  <span className={chipLabelCss}>{sk.label}</span>
+                  <button type="button" aria-label={`Remove ${sk.label}`} onClick={() => toggleSkill(id)} className={chipRemoveCss}>
+                    <X size={14} />
+                  </button>
+                </span>
+              );
+            })}
             {(filters.budget[0] !== 0 || filters.budget[1] !== budgetMax) && (
               <span className={chipCss}>
                 <span className={chipLabelCss}>{`${fmt(filters.budget[0])} – ${fmt(filters.budget[1])}`}</span>
@@ -427,38 +483,7 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
 
         {/* Category */}
         <FilterSection title="Category" meta={filters.categories.length > 0 ? `${filters.categories.length} selected` : undefined}>
-          <div className={cx(fieldCss, css({ mb: "8px" }))}>
-            <span className={fieldAdornCss}>
-              <Search size={16} />
-            </span>
-            <input
-              className={fieldInputCss}
-              placeholder="Search categories"
-              value={catQuery}
-              onChange={e => setCatQuery(e.target.value)}
-            />
-          </div>
-          <div className={catListCss}>
-            {filteredCats.map(cat => {
-              const checked = filters.categories.includes(cat.id);
-              return (
-                <ArkCheckbox.Root
-                  key={cat.id}
-                  checked={checked}
-                  onCheckedChange={() => toggleCategory(cat.id)}
-                  className={rowCss}>
-                  <ArkCheckbox.Control className={catBoxCss}>
-                    <Check size={13} strokeWidth={3} />
-                  </ArkCheckbox.Control>
-                  <span className={catLabelRowCss}>
-                    <ArkCheckbox.Label className={catLabelCss}>{cat.label}</ArkCheckbox.Label>
-                    {cat.count != null && <span className={catCountCss}>{cat.count}</span>}
-                  </span>
-                  <ArkCheckbox.HiddenInput />
-                </ArkCheckbox.Root>
-              );
-            })}
-          </div>
+          <CheckList items={categories} selected={filters.categories} onToggle={toggleCategory} placeholder="Search categories" />
         </FilterSection>
 
         <hr className={dividerCss} />
@@ -484,6 +509,16 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
           </div>
         </FilterSection>
 
+        {skills && (
+          <>
+            <hr className={dividerCss} />
+            <FilterSection title="Skills" meta={selectedSkills.length > 0 ? `${selectedSkills.length} selected` : undefined}>
+              <CheckList items={skills} selected={selectedSkills} onToggle={toggleSkill} placeholder="Search skills" />
+            </FilterSection>
+          </>
+        )}
+
+        {showDelivery && (<>
         <hr className={dividerCss} />
 
         {/* Delivery */}
@@ -505,6 +540,9 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
           </RadioGroupPrimitive.Root>
         </FilterSection>
 
+        </>)}
+
+        {showRating && (<>
         <hr className={dividerCss} />
 
         {/* Rating */}
@@ -522,6 +560,7 @@ export default function FiltersSidebar({ filters, onChange, categories, budgetMa
             ))}
           </RadioGroupPrimitive.Root>
         </FilterSection>
+        </>)}
           </Collapsible.Content>
         </Collapsible.Root>
       </div>

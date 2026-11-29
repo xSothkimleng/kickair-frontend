@@ -1,5 +1,6 @@
 "use client";
 
+import OrderDeadlinePanel from "@/components/dashboard/OrderDeadlinePanel";
 import { useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@/lib/queryKeys";
@@ -41,7 +42,7 @@ import { OrderStatus, Dispute, EvidenceFile } from "@/types/order";
 import DisputeSettlementRows from "@/components/dashboard/DisputeSettlementRows";
 import OrderRecord, { requestDetailsOf } from "@/components/dashboard/OrderRecord";
 import { MONEY, afterPlatformFee, autoApproveFreelancerNote } from "@/lib/moneyTerms";
-import { formatAmount, formatDeadline, revisionsText } from "@/lib/format";
+import { formatAmount, formatDeadline, revisionsText, revisionsUsedText } from "@/lib/format";
 
 // ─── Design tokens (same as client page) ─────────────────────────────────────
 // (the CARD / SEC_LABEL / BTN_* objects now live in `dashboard/orderPageKit`)
@@ -49,6 +50,7 @@ import { formatAmount, formatDeadline, revisionsText } from "@/lib/format";
 const STATUS_MAP: Record<OrderStatus, { label: string; bgcolor: string; color: string }> = {
   pending:            { label: "Pending",            bgcolor: "#F1F5F9", color: "#64748B" },
   active:             { label: "Active",             bgcolor: "#EFF6FF", color: "#2563EB" },
+  late:               { label: "Late",               bgcolor: "#FFF7ED", color: "#C2410C" },
   delivered:          { label: "Delivered",          bgcolor: "#EFF6FF", color: "#2563EB" },
   revision_requested: { label: "Revision Requested", bgcolor: "#FFF7ED", color: "#C2410C" },
   disputed:           { label: "Disputed",           bgcolor: "#FEF2F2", color: "#DC2626" },
@@ -352,7 +354,7 @@ export default function FreelancerOrderDetailPage() {
     order.status === "disputed" && order.dispute?.status === "open" && !order.dispute.freelancer_statement;
   // The actions card only renders when it has something in it — e.g. nothing once the
   // freelancer's dispute evidence is in.
-  const hasActions = ["pending", "active", "revision_requested", "completed", "cancelled", "delivered"].includes(order.status) || canSubmitEvidence;
+  const hasActions = ["pending", "active", "late", "revision_requested", "completed", "cancelled", "delivered"].includes(order.status) || canSubmitEvidence;
 
   return (
     <div className={pageCss}>
@@ -438,7 +440,7 @@ export default function FreelancerOrderDetailPage() {
               {[
                 { k: "Price", v: `$${formatAmount(paidPrice)}` },
                 { k: "Delivery", v: !isNaN(deliveryDays as number) ? `${deliveryDays} day${deliveryDays !== 1 ? "s" : ""}` : "N/A" },
-                { k: "Revisions", v: !isJobBased ? revisions : "N/A" },
+                { k: "Revisions", v: !isJobBased ? revisionsUsedText(order.revisions_allowed, order.revisions_used, revisions) : "N/A" },
               ].map(({ k, v }) => (
                 <div key={k} className={tileCss}>
                   <p className={tileLabelCss}>{k}</p>
@@ -508,11 +510,22 @@ export default function FreelancerOrderDetailPage() {
                     {order.review.comment && (
                       <p className={bodyTextCss}>{order.review.comment}</p>
                     )}
+                    {order.review.is_automatic && (
+                      <p className={mutedSmallCss}>Given automatically: the client didn&apos;t leave a review in time.</p>
+                    )}
                   </div>
                 </>
               )}
+              {!order.review && order.review_due_at && (
+                <p className={mutedSmallCss}>
+                  The client can review this order until {new Date(order.review_due_at).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. If they don&apos;t, you get 5 stars automatically.
+                </p>
+              )}
             </div>
           )}
+
+          {/* ── Deadline: the date, asking for more time, and the client's choice once it passed ── */}
+          <OrderDeadlinePanel order={order} viewer="freelancer" onChanged={fetchOrder} />
 
           {/* ── Section 6: Actions ── */}
           {hasActions && (
@@ -525,6 +538,13 @@ export default function FreelancerOrderDetailPage() {
                     <span className={startIconCss}>{submitting ? <Spinner size={14} /> : <CheckIcon size={20} />}</span>
                     Accept Order
                   </button>
+                </div>
+              )}
+
+              {/* late: the deadline choices are in the deadline card above; a dispute stays possible */}
+              {order.status === "late" && (
+                <div className={css({ display: "flex", justifyContent: "flex-end" })}>
+                  <button type="button" onClick={() => setDisputeOpen(true)} className={pageBtn({ look: "danger" })}>Open Dispute</button>
                 </div>
               )}
 

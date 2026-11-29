@@ -12,6 +12,11 @@ const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
 // browser permission stays "granted" — stops ensureSubscribed() from re-enabling them.
 const OPT_OUT_KEY = "push_opted_out";
 
+/** False when the site was built without its push key (NEXT_PUBLIC_VAPID_PUBLIC_KEY): push can't work. */
+export function isConfigured(): boolean {
+  return !!VAPID_PUBLIC_KEY;
+}
+
 export function isSupported(): boolean {
   return (
     typeof window !== "undefined" &&

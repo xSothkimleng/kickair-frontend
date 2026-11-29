@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Briefcase, Plus, Receipt, Search, Send } from "lucide-react";
@@ -272,8 +272,11 @@ export default function ChatView({
   onBack,
 }: ChatViewProps) {
   const [messageText, setMessageText] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const streamRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
+  const justSentRef = useRef(false);
+  const lastConversationRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The + button sends one file straight away, with whatever is typed as its caption.
@@ -287,6 +290,7 @@ export default function ChatView({
     }
     const caption = messageText;
     setMessageText("");
+    justSentRef.current = true;
     await onSendMessage(caption, file);
   };
   const router = useRouter();
@@ -304,13 +308,6 @@ export default function ChatView({
   });
   const orderEvents = eventsRes?.data ?? [];
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  useEffect(() => {
-    // scrollToBottom();
-  }, [messages]);
 
   // Auto-grow (maxRows=4): grow with the content, then scroll.
   useLayoutEffect(() => {
@@ -330,6 +327,7 @@ export default function ChatView({
     if (!messageText.trim() || sending) return;
     const text = messageText;
     setMessageText("");
+    justSentRef.current = true;
     await onSendMessage(text);
   };
 
@@ -356,6 +354,27 @@ export default function ChatView({
       groupedItems.push({ date: item.at, items: [item] });
     }
   });
+
+  // Keep the newest message in view. Only the message list scrolls (never the page):
+  // - opening a conversation jumps straight to the bottom;
+  // - a new message, or order events arriving, follow along only if the reader was already
+  //   near the bottom, so reading older messages is not interrupted;
+  // - sending a message always scrolls down to it.
+  const handleStreamScroll = () => {
+    const el = streamRef.current;
+    if (el) nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  };
+  useLayoutEffect(() => {
+    const el = streamRef.current;
+    if (!el || loading || !conversation) return;
+    const opened = lastConversationRef.current !== conversation.id;
+    if (opened || justSentRef.current || nearBottomRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: opened ? "instant" : "smooth" });
+      nearBottomRef.current = true;
+    }
+    lastConversationRef.current = conversation.id;
+    justSentRef.current = false;
+  }, [conversation, loading, items.length]);
 
   if (!conversation) {
     return (
@@ -422,7 +441,7 @@ export default function ChatView({
       </div>
 
       {/* Messages */}
-      <div className={streamCss}>
+      <div ref={streamRef} onScroll={handleStreamScroll} className={streamCss}>
         {loading ? (
           <div className={loadingCss}>
             <Spinner size={24} className={spinnerCss} />
@@ -460,7 +479,6 @@ export default function ChatView({
             </div>
           ))
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input */}

@@ -71,3 +71,17 @@ export function formatUsd(value: number | string | null | undefined): string {
   const cents = Number.isInteger(safe) ? 0 : 2;
   return `$${safe.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
 }
+
+/** Who cancelled an order, as the viewer reads it on an order card ("Cancelled by you"). */
+export function cancelledByText(cancelledBy: string | null | undefined, viewer: "client" | "freelancer"): string | null {
+  if (!cancelledBy) return null;
+  if (cancelledBy === "system") return "Declined automatically (not accepted in time)";
+  if (cancelledBy === viewer) return "Cancelled by you";
+  return cancelledBy === "client" ? "Cancelled by the client" : "Cancelled by the freelancer";
+}
+
+/** "1 of 2 used" when the order has a revision limit, otherwise the package's own wording. */
+export function revisionsUsedText(allowed: number | null | undefined, used: number | undefined, fallback: string): string {
+  if (allowed == null) return fallback;
+  return `${used ?? 0} of ${allowed} used`;
+}

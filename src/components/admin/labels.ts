@@ -55,6 +55,7 @@ export const outcomeLabel: Record<DisputeOutcome, { tone: Tone; label: string; l
 export const orderLabel: Record<OrderStatus, { tone: Tone; label: string }> = {
   pending: { tone: "neutral", label: "Awaiting acceptance" },
   active: { tone: "blue", label: "In progress" },
+  late: { tone: "amber", label: "Late" },
   delivered: { tone: "amber", label: "Delivered" },
   revision_requested: { tone: "amber", label: "Revision requested" },
   disputed: { tone: "red", label: "Disputed" },

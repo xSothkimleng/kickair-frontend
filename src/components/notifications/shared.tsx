@@ -2,14 +2,17 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
+  AlarmClock,
   Award,
   Ban,
   Bell,
+  CalendarClock,
   CircleDollarSign,
   FileSignature,
   FileText,
   Flag,
   Handshake,
+  Hourglass,
   Inbox,
   Lock,
   Package,
@@ -72,6 +75,13 @@ export const TYPE_META: Record<NotificationType, TypeMeta> = {
   evidence_submitted: { Icon: Paperclip, tone: "pending", cta: "View order" },
   // Reviews
   review_received: { Icon: Star, tone: "amber", cta: "View order" },
+  review_reminder: { Icon: Star, tone: "amber", cta: "Leave a review" },
+  // Deadlines
+  deadline_approaching: { Icon: AlarmClock, tone: "pending", cta: "View order" },
+  extension_requested: { Icon: Hourglass, tone: "pending", cta: "Answer request" },
+  extension_answered: { Icon: CalendarClock, tone: "blue", cta: "View order" },
+  order_late: { Icon: AlarmClock, tone: "error", cta: "View order" },
+  deadline_reset: { Icon: CalendarClock, tone: "blue", cta: "View order" },
   // Admin queue
   admin_service_pending: { Icon: Inbox, tone: "pending", cta: "Open queue" },
   admin_job_pending: { Icon: Inbox, tone: "pending", cta: "Open queue" },
@@ -106,7 +116,8 @@ export function typeMeta(type: NotificationType): TypeMeta {
 const ORDER_TYPES: NotificationType[] = [
   "order_placed", "order_accepted", "order_completed", "order_cancelled",
   "work_delivered", "revision_requested", "payment_released",
-  "dispute_opened", "dispute_resolved", "evidence_submitted", "review_received",
+  "dispute_opened", "dispute_resolved", "evidence_submitted", "review_received", "review_reminder",
+  "deadline_approaching", "extension_requested", "extension_answered", "order_late", "deadline_reset",
 ];
 
 /** Where a notification should navigate, or null if it has no destination. */

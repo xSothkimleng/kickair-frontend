@@ -35,7 +35,7 @@ export default function DisputesPage() {
       <PageHeader title="Disputes" description="Either side can raise a dispute on an active order. Only one can be open per order at a time, and disputes are numbered so the history stays readable." />
       <div className={cx(row({ between: true }), css({ mb: "14px" }))}>
         <Segmented value={filter} onChange={(f) => { setFilter(f); setPageNo(1); }} items={[{ value: "open", label: "Open", count: openCount }, { value: "resolved", label: "Resolved" }]} />
-        {filter === "resolved" ? <span className={text({ size: "meta", tone: 3 })}>Includes disputes continued with feedback</span> : null}
+        {filter === "resolved" ? <span className={text({ size: "meta", tone: 3 })}>Orders whose latest dispute was decided, or continued with feedback</span> : null}
       </div>
       <Panel>
         {disputes.isLoading ? <Loading /> : disputes.isError ? <ErrorState onRetry={() => disputes.refetch()} /> : rows.length === 0 ? (
@@ -43,13 +43,14 @@ export default function DisputesPage() {
         ) : (
           <table className={table}>
             <thead>
-              <tr><th>Dispute</th><th>Raised by</th><th>Parties</th><th className="num">Amount</th><th>{filter === "open" ? "Waiting" : "Resolved"}</th><th>Status</th></tr>
+              <tr><th>Order</th><th>Latest raised by</th><th>Parties</th><th className="num">Amount</th><th>{filter === "open" ? "Waiting" : "Resolved"}</th><th>Status</th></tr>
             </thead>
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id} data-clickable onClick={() => router.push(`/admin/disputes/${d.id}`)}>
                   <td>
-                    <p className={text({ weight: 600 })}>Dispute #{d.sequence} <span className={text({ tone: 3, weight: 400 })}>on order #{d.order.id}</span></p>
+                    {/* One row per order; its latest dispute stands for it (earlier ones are in its order record). */}
+                    <p className={text({ weight: 600 })}>Order #{d.order.id} <span className={text({ tone: 3, weight: 400 })}>{d.sequence > 1 ? `${d.sequence} disputes, latest #${d.sequence}` : "1 dispute"}</span></p>
                     <p className={cx(text({ size: "meta", tone: 2, truncate: true }), css({ maxW: "420px" }))}>{d.order.title}</p>
                   </td>
                   <td><Pill tone={d.opened_by === "client" ? "blue" : "purple"} outline>{d.opened_by === "client" ? "Client" : "Freelancer"}</Pill></td>

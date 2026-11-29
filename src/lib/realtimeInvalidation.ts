@@ -20,6 +20,12 @@ const ORDER_TYPES = new Set([
   "dispute_resolved",
   "evidence_submitted",
   "review_received",
+  "review_reminder",
+  "deadline_approaching",
+  "extension_requested",
+  "extension_answered",
+  "order_late",
+  "deadline_reset",
 ]);
 
 export function invalidateForNotification(queryClient: QueryClient, type?: string | null): void {

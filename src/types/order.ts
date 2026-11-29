@@ -4,6 +4,7 @@ import { ClientProfile } from "./service";
 export type OrderStatus =
   | "pending"
   | "active"
+  | "late" // the deadline passed with no delivery; the client cancels or sets a new deadline
   | "delivered"
   | "revision_requested"
   | "disputed"
@@ -130,6 +131,8 @@ export interface Review {
   order_id: number;
   rating: number;
   comment: string | null;
+  /** Given by KickAir when the client did not review within the review window. */
+  is_automatic?: boolean;
   created_at: string;
 }
 
@@ -223,6 +226,7 @@ export interface Order {
   pricing_option_id: number | null;  // null for job-based orders
   proposal_id: number | null;        // null for service-based orders
   custom_order_id?: number | null;   // set for orders born from an accepted custom offer
+  cancelled_by?: "client" | "freelancer" | "system" | null; // set only on cancelled orders
   custom_order?: {
     id: number;
     delivery_days: number | null;
@@ -245,8 +249,18 @@ export interface Order {
   delivery_history?: Array<{ note: string | null; attachments: Array<{ url: string; file_name: string; file_type: string }>; submitted_at: string }>;
   revision_history?: Array<{ note: string | null; requested_at: string }>;
   revision_note: string | null;
+  /** Revisions included in the order (null = no limit) and asked for so far. */
+  revisions_allowed?: number | null;
+  revisions_used?: number;
   /** When the latest delivery was submitted. */
   delivered_at?: string | null;
+  /** Delivery deadline; null when no delivery days are known. */
+  due_date?: string | null;
+  late_at?: string | null;
+  /** The freelancer's open request for more time. */
+  extension_request?: { until: string; reason: string | null; requested_at: string | null } | null;
+  /** Completed orders: last moment to review before the freelancer gets 5 stars automatically. */
+  review_due_at?: string | null;
   /** Set only while the client's review is awaited: when the delivery is approved automatically. */
   auto_approve_at?: string | null;
   created_at: string;
@@ -274,6 +288,8 @@ export interface OrderTimelineEvent {
   event_type: string;
   description: string;
   actor_role: OrderEventActorRole;
+  /** Dispute evidence on "evidence submitted" (and files attached on "dispute opened"). */
+  details?: { dispute_sequence?: number | null; statement?: string | null; files?: EvidenceFile[] } | null;
   created_at: string;
 }
 

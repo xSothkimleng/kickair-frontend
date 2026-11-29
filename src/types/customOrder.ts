@@ -109,6 +109,8 @@ export interface CustomOrder {
   last_offer_by: "client" | "freelancer" | null;
   /** Whose move it is while an offer is on the table; null once the negotiation is over. */
   awaiting: "client" | "freelancer" | null;
+  /** The freelancer agreed to the client's counter-offer: the client can only pay or decline. */
+  terms_agreed?: boolean;
   /** Freelancer-initiated: no client request came first, so the first round opens the story. */
   is_direct?: boolean;
   milestones: CustomOrderMilestone[];

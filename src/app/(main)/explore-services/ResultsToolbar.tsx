@@ -7,7 +7,7 @@ import { SearchInput, SelectInput } from "@/components/ui/inputs";
 
 export type SortValue = "relevant" | "price_asc" | "price_desc" | "rating" | "newest";
 
-const SORT_OPTIONS: { value: SortValue; label: string }[] = [
+export const SERVICE_SORT_OPTIONS: { value: SortValue; label: string }[] = [
   { value: "relevant", label: "Most Relevant" },
   { value: "price_asc", label: "Price: Low to High" },
   { value: "price_desc", label: "Price: High to Low" },
@@ -15,13 +15,19 @@ const SORT_OPTIONS: { value: SortValue; label: string }[] = [
   { value: "newest", label: "Newest" },
 ];
 
-interface ResultsToolbarProps {
+// Shared by Explore Services and the Job Board (the Job Board passes its own sort
+// options and noun, and has no grid/list switch).
+interface ResultsToolbarProps<S extends string = SortValue> {
   query: string;
   onQueryChange: (q: string) => void;
-  sort: SortValue;
-  onSortChange: (s: SortValue) => void;
-  view: "grid" | "list";
-  onViewChange: (v: "grid" | "list") => void;
+  sort: S;
+  onSortChange: (s: S) => void;
+  sortOptions?: { value: S; label: string }[];
+  searchPlaceholder?: string;
+  /** Plural noun in "Showing 4 of 9 services". */
+  noun?: string;
+  view?: "grid" | "list";
+  onViewChange?: (v: "grid" | "list") => void;
   totalShown: number;
   totalAll: number;
 }
@@ -81,7 +87,12 @@ const toggleBtnCss = css({
   "&[data-selected]": { bg: "fill", color: "heading", _hover: { bg: "fill" } },
 });
 
-export default function ResultsToolbar({ query, onQueryChange, sort, onSortChange, view, onViewChange, totalShown, totalAll }: ResultsToolbarProps) {
+export default function ResultsToolbar<S extends string = SortValue>({
+  query, onQueryChange, sort, onSortChange,
+  sortOptions = SERVICE_SORT_OPTIONS as unknown as { value: S; label: string }[],
+  searchPlaceholder = "Search services, skills, or freelancers…", noun = "services",
+  view, onViewChange, totalShown, totalAll,
+}: ResultsToolbarProps<S>) {
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -100,22 +111,22 @@ export default function ResultsToolbar({ query, onQueryChange, sort, onSortChang
           id="results-toolbar-search"
           value={query}
           onChange={onQueryChange}
-          placeholder="Search services, skills, or freelancers…"
+          placeholder={searchPlaceholder}
         />
         <div className={sortWrapCss}>
           <SelectInput
             value={sort}
-            onChange={v => onSortChange(v as SortValue)}
-            options={SORT_OPTIONS}
+            onChange={v => onSortChange(v as S)}
+            options={sortOptions}
           />
         </div>
       </div>
 
       <div className={metaRowCss}>
         <p className={metaTextCss}>
-          Showing <span className={metaStrongCss}>{totalShown}</span> of {totalAll.toLocaleString()} services
+          Showing <span className={metaStrongCss}>{totalShown}</span> of {totalAll.toLocaleString()} {noun}
         </p>
-        <div className={toggleGroupCss}>
+        {view && onViewChange && <div className={toggleGroupCss}>
           <button
             type="button"
             aria-label="Grid view"
@@ -134,7 +145,7 @@ export default function ResultsToolbar({ query, onQueryChange, sort, onSortChang
             className={toggleBtnCss}>
             <List size={16} />
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -447,12 +447,13 @@ export default function JobOverviewPage() {
   const fresh = proposals.filter(p => !p.client_read_at && p.status === "pending").length;
   const hired = proposals.find(p => p.status === "accepted");
 
-  const FILTERS: [Filter, string][] = [["all", "All"], ["pending", "Pending"], ["accepted", "Accepted"], ["rejected", "Rejected"]];
+  const FILTERS: [Filter, string][] = [["all", "All"], ["pending", "Pending"], ["accepted", "Accepted"], ["rejected", "Rejected"], ["withdrawn", "Withdrawn"]];
   const counts: Record<string, number> = {
     all: proposals.length,
     pending: proposals.filter(p => p.status === "pending").length,
     accepted: proposals.filter(p => p.status === "accepted").length,
     rejected: proposals.filter(p => p.status === "rejected").length,
+    withdrawn: proposals.filter(p => p.status === "withdrawn").length,
   };
   const listed = proposals.filter(p => filter === "all" || p.status === filter);
 

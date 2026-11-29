@@ -51,7 +51,7 @@ const noImageCss = css({
 });
 const detailsCss = css({ flex: 1, minW: 0, display: "flex", flexDirection: "column", justifyContent: "space-between" });
 const sellerRowCss = css({ display: "flex", alignItems: "center", gap: "8px", mb: "6px" });
-const sellerNameCss = css({ textStyle: "meta", fontWeight: 500, color: "ink2" });
+const sellerNameCss = css({ textStyle: "meta", fontWeight: 500, color: "ink2", minW: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 const dotCss = css({ textStyle: "micro", color: "ink3" });
 const chipCss = css({
   display: "inline-flex",
@@ -120,7 +120,7 @@ export default function ServiceListCard({ service }: ServiceListCardProps) {
             {/* Seller + category */}
             <div className={sellerRowCss}>
               <Avatar name={freelancerName} src={freelancerAvatar || null} px={20} />
-              <span className={sellerNameCss}>{freelancerName}</span>
+              <span className={sellerNameCss} title={freelancerName}>{freelancerName}</span>
               <span className={dotCss}>·</span>
               <span className={chipCss}>{categoryName}</span>
             </div>

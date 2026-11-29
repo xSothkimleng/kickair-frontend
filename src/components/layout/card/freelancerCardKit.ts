@@ -27,7 +27,9 @@ export const avatarFallback = css({
   color: "white", textStyle: "lead", fontWeight: 600,
 });
 
-export const name = css({ textStyle: "body", fontWeight: 600, color: "ink" });
+// A long name wraps onto at most two lines and is cut with "…" (one unbroken word breaks anywhere),
+// so it can never stretch the card or its grid column.
+export const name = css({ textStyle: "body", fontWeight: 600, color: "ink", lineClamp: 2, overflowWrap: "anywhere" });
 export const muted = css({ textStyle: "meta", color: "ink3" });
 export const secondary = css({ textStyle: "meta", color: "ink2" });
 export const row = css({ display: "flex", alignItems: "center" });

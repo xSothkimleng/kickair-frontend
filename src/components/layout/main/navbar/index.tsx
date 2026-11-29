@@ -21,13 +21,13 @@ import { withRedirect } from "@/lib/redirect";
 // literal media query — Panda's `lg` token is 1024px.
 const DESKTOP = "@media (min-width: 1200px)";
 const navCss = css({ position: "sticky", top: 0, zIndex: 1100, bg: "white", boxShadow: "0 2px 4px rgba(0,0,0,0.1)" });
-// Mobile: logo + hamburger, space-between. Desktop: three zones — logo left, page links on the
+// Mobile: hamburger on the left, logo next to it (the menu also slides in from the left). Desktop: three zones — logo left, page links on the
 // bar's true centre, account controls right. The two side columns are equal (1fr each), so the
 // links don't move when the right side changes width (signed in/out, a longer balance); each side
 // can still grow to its content, in which case the links give way instead of being overlapped.
 const containerCss = css({
   w: "100%", maxW: "1200px", mx: "auto", boxSizing: "border-box", px: { base: "16px", sm: "24px" },
-  display: "flex", alignItems: "center", justifyContent: "space-between",
+  display: "flex", alignItems: "center", justifyContent: "flex-start", columnGap: "4px",
   [DESKTOP]: { display: "grid", gridTemplateColumns: "minmax(max-content, 1fr) auto minmax(max-content, 1fr)", columnGap: "12px" },
 });
 const logoWrapCss = css({ display: "block", h: "48px", [DESKTOP]: { justifySelf: "start" } });
@@ -65,7 +65,7 @@ const logoutCss = css(navBtnRaw, { w: "100%", justifyContent: "flex-start", px: 
 const logoutIconCss = css({ mr: "8px", flexShrink: 0 });
 // `<a>` colour needs !important: globals.css sets `a { color: inherit }` outside any layer.
 const signInCss = css(navBtnRaw, tapTarget, { ml: "8px", px: "16px", h: "32px", textStyle: "meta", color: "white !important", fontWeight: 700, bg: "black", borderRadius: "100px", _hover: { bg: "rgba(0,0,0,0.8)" } });
-const hamburgerCss = css(iconButton.raw({ size: "md" }), { w: "40px", h: "40px", color: "ink2", _hover: { bg: "rgba(0,0,0,0.04)", color: "ink2" }, [DESKTOP]: { display: "none" } });
+const hamburgerCss = css(iconButton.raw({ size: "md" }), { order: -1, ml: "-8px", w: "40px", h: "40px", color: "ink2", _hover: { bg: "rgba(0,0,0,0.04)", color: "ink2" }, [DESKTOP]: { display: "none" } });
 // Enable-second-role dialog — keeps the dialog geometry (600px paper, 12px radius, 8px paper padding).
 const dlgBackdropCss = css({ position: "fixed", inset: 0, bg: "rgba(0,0,0,0.5)", zIndex: 1300 });
 const dlgPositionerCss = css({ position: "fixed", inset: 0, zIndex: 1300, display: "flex", alignItems: "center", justifyContent: "center" });

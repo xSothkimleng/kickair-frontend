@@ -92,6 +92,8 @@ export interface Proposal {
   timeline_days: number;
   cover_letter: string;
   status: ProposalStatus;
+  /** The order an accepted proposal started. */
+  order_id?: number | null;
   client_read_at: string | null;
   is_updated: boolean;
   created_at: string;
@@ -145,10 +147,16 @@ export interface CreateProposalRequest {
 
 export type UpdateProposalRequest = Partial<CreateProposalRequest>;
 
+export type JobSort = "newest" | "budget_desc" | "budget_asc" | "deadline";
+
 export interface JobPostFilters {
+  search?: string;
   category_id?: number;
+  /** Category groups; a group includes its subcategories (the API expands it). */
+  category_ids?: number[];
   budget_min?: number;
   budget_max?: number;
   skill_ids?: number[];
+  sort?: JobSort;
   page?: number;
 }

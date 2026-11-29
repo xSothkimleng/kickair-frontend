@@ -1,5 +1,6 @@
 "use client";
 
+import { NAME_MAX } from "@/lib/limits";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -159,7 +160,7 @@ function SignUpContent() {
 
             <Divider className={orRow}>or</Divider>
 
-            <TextInput label="Full name" placeholder="Sok Dara" value={name} onChange={setName} autoComplete="name" disabled={isLoading} />
+            <TextInput label="Full name" placeholder="Sok Dara" value={name} onChange={setName} autoComplete="name" disabled={isLoading} maxLength={NAME_MAX} />
 
             {/* Combined contact: Email/Phone picker + input */}
             <div>

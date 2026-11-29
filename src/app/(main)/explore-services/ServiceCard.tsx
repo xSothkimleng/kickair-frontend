@@ -84,7 +84,7 @@ const favBtnCss = css({
 
 const contentCss = css({ p: "16px 16px 24px" });
 const sellerRowCss = css({ display: "flex", alignItems: "center", gap: "8px", mb: "12px" });
-const sellerNameCss = css({ textStyle: "micro", fontWeight: 500 });
+const sellerNameCss = css({ textStyle: "micro", fontWeight: 500, minW: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 const titleCss = css({
   textStyle: "body",
   fontWeight: 500,
@@ -176,7 +176,7 @@ export default function ServiceCard({ service }: ServiceCardProps) {
           {/* Freelancer */}
           <div className={sellerRowCss}>
             <Avatar name={freelancerName} src={freelancerAvatar || null} px={24} />
-            <span className={sellerNameCss}>{freelancerName}</span>
+            <span className={sellerNameCss} title={freelancerName}>{freelancerName}</span>
           </div>
 
           {/* Title */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, Lock, RotateCcw, Shield, Star } from "lucide-react";
 import { css, cx } from "styled-system/css";
@@ -72,7 +72,7 @@ const helpNote = css({ textStyle: "micro", color: "ink3", textAlign: "center", m
  * client's own last round, the full terms, and the three ways to answer. Accept pays;
  * a counter keeps the request open; decline ends it.
  */
-export default function ReviewOffer({ order, onChanged, onCounter }: { order: CustomOrder; onChanged: () => void; onCounter: () => void }) {
+export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad = false }: { order: CustomOrder; onChanged: () => void; onCounter: () => void; openPayOnLoad?: boolean }) {
   const invalidate = useCoInvalidate();
   const offer = order.offer;
   const ms = order.milestones;
@@ -84,7 +84,10 @@ export default function ReviewOffer({ order, onChanged, onCounter }: { order: Cu
   const first = firstName(freelancerName);
   const expired = !!offer?.expires_at && new Date(offer.expires_at).getTime() < Date.now();
 
-  const [fundOpen, setFundOpen] = useState(false);
+  // "Accept" on the offer card opens the payment step straight away (also when the page
+  // was already showing this offer from the cache when the link was followed).
+  const [fundOpen, setFundOpen] = useState(openPayOnLoad);
+  useEffect(() => { if (openPayOnLoad) setFundOpen(true); }, [openPayOnLoad]);
   const [submitting, setSubmitting] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [messaging, setMessaging] = useState(false);
@@ -232,13 +235,21 @@ export default function ReviewOffer({ order, onChanged, onCounter }: { order: Cu
             <Lock size={20} className={coBtnStart} />
             {MONEY.acceptAndPay}
           </button>
-          <button type="button" onClick={onCounter} disabled={declining} className={cx(coBtn({ tone: "outline", size: "lg", strong: true, full: true }), btnGap)}>
-            Counter-offer
-          </button>
+          {/* Once the freelancer agreed to the client's own counter-offer, both want the same
+              terms: no more counter-offers, only pay or decline. */}
+          {!order.terms_agreed && (
+            <button type="button" onClick={onCounter} disabled={declining} className={cx(coBtn({ tone: "outline", size: "lg", strong: true, full: true }), btnGap)}>
+              Counter-offer
+            </button>
+          )}
           <button type="button" onClick={handleDecline} disabled={declining} className={cx(coBtn({ tone: "quiet", font: "ui", strong: true, full: true }), btnGap)}>
             {declining ? <Spinner size={16} /> : "Decline"}
           </button>
-          <p className={helpNote}>A counter-offer keeps the request open. Decline ends it for good.</p>
+          <p className={helpNote}>
+            {order.terms_agreed
+              ? `${first} agreed to your terms. Pay to start the order, or decline to close the request.`
+              : "A counter-offer keeps the request open. Decline ends it for good."}
+          </p>
         </>
       )}
     </div>

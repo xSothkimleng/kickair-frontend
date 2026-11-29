@@ -21,9 +21,11 @@ import {
   headRowCss, listBtn, listCss, metaMonoCss, metaMutedCss, metaRowCss, pageHeadRowCss, priceCss,
   proposeBtnCss, rightColCss, startIconCss, statusChipCss, subCss, titleCss, titleRowCss,
 } from "@/components/dashboard/orderListKit";
-import { deliveryText, formatAmount, formatUsd } from "@/lib/format";
+import { deliveryText, formatAmount, formatUsd, cancelledByText } from "@/lib/format";
 import { isOfferExpired } from "@/components/customOrders/offerRounds";
 
+// "Cancelled by you / the client / the freelancer" under the Cancelled chip.
+const cancelledByCss = css({ display: "block", mt: "4px", textStyle: "micro", color: "ink3", textAlign: "right" });
 const toYmd = (d: Date | null) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "");
 
 const isNewRequest = (r: CustomOrder) => r.status === "pending" && !r.freelancer_read_at;
@@ -32,12 +34,13 @@ const isNewRequest = (r: CustomOrder) => r.status === "pending" && !r.freelancer
 type Row = { kind: "order"; at: string; order: Order } | { kind: "request"; at: string; request: CustomOrder };
 
 // The filter chips, in order, with the words they show (the raw status reads "revision_requested").
-const FILTERS = ["all", "requests", "pending", "active", "delivered", "revision_requested", "disputed", "completed", "cancelled"] as const;
+const FILTERS = ["all", "requests", "pending", "active", "late", "delivered", "revision_requested", "disputed", "completed", "cancelled"] as const;
 const FILTER_LABELS: Record<(typeof FILTERS)[number], string> = {
   all: "All",
   requests: "Requests",
   pending: "Pending",
   active: "Active",
+  late: "Late",
   delivered: "Delivered",
   revision_requested: "Revision",
   disputed: "Disputed",
@@ -123,6 +126,8 @@ export default function OrdersContent() {
         return { bgcolor: "rgba(22, 163, 74, 0.1)", color: "#15803d" };
       case "cancelled":
         return { bgcolor: "rgba(239, 68, 68, 0.1)", color: "#b91c1c" };
+      case "late":
+        return { bgcolor: "rgba(234, 88, 12, 0.12)", color: "#c2410c" };
       default:
         return { bgcolor: "rgba(0,0,0,0.1)", color: "ink2" };
     }
@@ -131,6 +136,7 @@ export default function OrdersContent() {
   const getStatusLabel = (status: OrderStatus) => {
     const labels: Record<OrderStatus, string> = {
       active: "Active",
+      late: "Late",
       pending: "Pending",
       delivered: "Delivered",
       revision_requested: "Revision",
@@ -450,6 +456,9 @@ export default function OrdersContent() {
                       <span className={statusChipCss} style={{ backgroundColor: getStatusColor(order.status).bgcolor, color: getStatusColor(order.status).color }}>
                         {getStatusLabel(order.status)}
                       </span>
+                      {order.status === "cancelled" && cancelledByText(order.cancelled_by, "freelancer") && (
+                        <span className={cancelledByCss}>{cancelledByText(order.cancelled_by, "freelancer")}</span>
+                      )}
                     </div>
                   </div>
 

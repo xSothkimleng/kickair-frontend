@@ -4,11 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { css, cx } from "styled-system/css";
-import { ArrowLeft, Check, FileText, Image as ImageIcon, Paperclip } from "lucide-react";
+import { ArrowLeft, Check, FileText } from "lucide-react";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import OrderRecord, { requestDetailsOf } from "@/components/dashboard/OrderRecord";
-import type { DisputeOutcome, EvidenceFile } from "@/types/order";
+import type { DisputeOutcome } from "@/types/order";
 import ConversationPanel from "./ConversationPanel";
 import { useToast } from "./toast";
 import { Avatar, Btn, ErrorState, Input, Loading, Panel, PanelHead, Textarea, grid, kvList, page, row, stack, text, Eyebrow } from "./ui";
@@ -35,25 +35,6 @@ const OPTIONS: { value: DisputeOutcome; label: string; help: string }[] = [
   { value: "partial", label: "Split the amount", help: "Order ends. You decide how much of the amount the freelancer receives." },
   { value: "continue", label: "Continue with feedback", help: "No money moves. The order goes back to active with your note, and either side may dispute again." },
 ];
-
-function Evidence({ title, name, statement, files }: { title: string; name: string; statement: string | null; files: EvidenceFile[] | null }) {
-  return (
-    <div className={cx(stack({ gap: 2 }), css({ p: "14px", borderRadius: "10px", bg: "var(--td-surface-2)", border: "1px solid var(--td-line)", minW: 0 }))}>
-      <div>
-        <p className={text({ weight: 600, size: "meta" })}>{title}</p>
-        <p className={text({ size: "micro", tone: 3 })}>{name}</p>
-      </div>
-      {statement ? <p className={cx(text({ size: "meta", tone: 2 }), css({ whiteSpace: "pre-wrap" }))}>{statement}</p> : <p className={text({ size: "meta", tone: 3 })}>No statement submitted.</p>}
-      {files?.length ? (
-        <div className={row({ gap: 2, wrap: true })}>
-          {files.map((f, i) => (
-            <a key={i} href={f.url} target="_blank" rel="noreferrer" className={fileChip}>{f.file_type === "image" ? <ImageIcon size={12} /> : <Paperclip size={12} />} <span>{f.file_name}</span></a>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 export default function DisputeDetailPage({ id }: { id: number }) {
   const toast = useToast();
@@ -137,19 +118,7 @@ export default function DisputeDetailPage({ id }: { id: number }) {
       <div className={cx(grid({ cols: "main" }), css({ gap: "20px", alignItems: "start" }))}>
         <div className={stack({ gap: 4 })}>
           <Panel>
-            <PanelHead title="Evidence" meta="what each side submitted" />
-            <div className={css({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", p: "16px" })}>
-              <Evidence title="Client" name={d.client.name} statement={d.client_statement} files={d.client_evidence} />
-              <Evidence title="Freelancer" name={d.freelancer.name} statement={d.freelancer_statement} files={d.freelancer_evidence} />
-            </div>
-          </Panel>
-
-          {/* Only when the order has a conversation: without one the panel was a dead end
-              ("No conversation exists", a disabled box), so it is hidden. */}
-          {conversationId && <ConversationPanel conversationId={conversationId} client={d.client} freelancer={d.freelancer} />}
-
-          <Panel>
-            <PanelHead title="Order record" meta="deliveries, revisions and disputes in order" />
+            <PanelHead title="Order record" meta="deliveries, revisions, disputes and each side's evidence, in order" />
             <div className={recordWrap}>
               <OrderRecord
                 embedded
@@ -163,6 +132,7 @@ export default function DisputeDetailPage({ id }: { id: number }) {
                 ] : undefined}
                 rounds={co?.offers}
                 roundsViewer="admin"
+                showEvidence
               />
             </div>
           </Panel>
@@ -185,6 +155,10 @@ export default function DisputeDetailPage({ id }: { id: number }) {
               </div>
             </Panel>
           ) : null}
+
+          {/* Messages last: the timeline (with the evidence) is what the decision rests on.
+              Only when the order has a conversation: without one the panel was a dead end. */}
+          {conversationId && <ConversationPanel conversationId={conversationId} client={d.client} freelancer={d.freelancer} />}
         </div>
 
         <div className={stack({ gap: 4 })}>

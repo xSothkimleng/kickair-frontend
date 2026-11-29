@@ -101,9 +101,21 @@ export default function CustomOrderDetailPage() {
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // "Make an offer" in the orders list deep-links straight into the composer.
+  const [payOnLoad, setPayOnLoad] = useState(false);
+
+  // "Make an offer" in the orders list deep-links straight into the composer; the client's
+  // offer card links here with ?action=pay (Accept) or ?action=counter (Counter-offer).
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("compose") === "1") setComposing(true);
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("compose") === "1") setComposing(true);
+    const action = q.get("action");
+    if (action === "counter") setCountering(true);
+    if (action === "pay") setPayOnLoad(true);
+    if (action) {
+      q.delete("action");
+      const rest = q.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+    }
   }, []);
 
   // Unified flow: once accepted, the work IS a regular order — send each party
@@ -241,7 +253,7 @@ export default function CustomOrderDetailPage() {
       <div className={page}>
         <div className={cx(container, wide)}>
           <BackBtn onClick={() => (countering ? setCountering(false) : router.push(backTo))} label={countering ? "Back to the offer" : "Back to orders"} />
-          {countering ? (
+          {countering && !order.terms_agreed ? (
             <CounterOfferForm order={order} onSent={() => { setCountering(false); refetch(); }} onCancel={() => setCountering(false)} />
           ) : order.awaiting === "freelancer" ? (
             <>
@@ -251,7 +263,7 @@ export default function CustomOrderDetailPage() {
           ) : (
             <>
               <Header order={order} />
-              <ReviewOffer order={order} onChanged={() => refetch()} onCounter={() => setCountering(true)} />
+              <ReviewOffer order={order} onChanged={() => refetch()} onCounter={() => setCountering(true)} openPayOnLoad={payOnLoad} />
             </>
           )}
           <div className={recordGap}><NegotiationRecord order={order} viewer="client" /></div>

@@ -83,7 +83,7 @@ const retryBtnCss = css({
 });
 const layoutCss = css({
   display: "grid",
-  gridTemplateColumns: { base: "1fr", lg: "280px 1fr" },
+  gridTemplateColumns: { base: "minmax(0, 1fr)", lg: "280px minmax(0, 1fr)" },
   gap: "32px",
   pb: "32px",
 });

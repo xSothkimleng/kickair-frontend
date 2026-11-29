@@ -78,7 +78,8 @@ const langOffCss = css(navBtnRaw, langBtnRaw, { bg: "rgba(0,0,0,0.05)", color: "
 const authBoxCss = css({ px: "16px", py: "16px", mt: "auto", flexShrink: 0 });
 const userRowCss = css({ display: "flex", alignItems: "center", gap: "12px", mb: "16px" });
 const userTextCss = css({ flex: 1, minW: 0 });
-const nameCss = css({ textStyle: "ui", fontWeight: 500 });
+// A long name is cut with "…" so it never runs into the balance chip.
+const nameCss = css({ textStyle: "ui", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 const modeTextCss = css({ textStyle: "micro", color: "ink2", textTransform: "capitalize" });
 const modeBoxCss = css({ mb: "16px" });
 const modeRowCss = css({ display: "flex", gap: "8px" });
@@ -212,7 +213,7 @@ export function MobileDrawer({
               <div className={userRowCss}>
                 <Avatar src={avatarSrc} name={user.name} px={32} />
                 <div className={userTextCss}>
-                  <div className={nameCss}>{user.name}</div>
+                  <div className={nameCss} title={user.name}>{user.name}</div>
                   <div className={modeTextCss}>{currentMode} mode</div>
                 </div>
                 <WalletChip />

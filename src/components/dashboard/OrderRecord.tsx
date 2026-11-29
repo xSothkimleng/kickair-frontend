@@ -6,7 +6,7 @@ import { css, cva } from "styled-system/css";
 import {
   ShoppingCart, CheckCircle2, RotateCcw, Truck, Gavel,
   Paperclip, XCircle, CircleDot, FileText, Image as ImageIcon,
-  Download as DownloadIcon, Receipt, Tag,
+  Download as DownloadIcon, Receipt, Tag, AlarmClock, Hourglass, CalendarClock, Star,
 } from "lucide-react";
 import { Spinner } from "@/components/ds";
 import { qk } from "@/lib/queryKeys";
@@ -35,12 +35,28 @@ const EVENT_STYLE: Record<string, { icon: React.ReactNode; color: string }> = {
   dispute_feedback:   { icon: <Gavel size={13} />,        color: "#2563EB" },
   dispute_resolved:   { icon: <Gavel size={13} />,        color: "#16A34A" },
   evidence_submitted: { icon: <Paperclip size={13} />,    color: "#64748B" },
+  // Deadlines (X5) and the automatic rating (X6)
+  order_late:          { icon: <AlarmClock size={13} />,    color: "#C2410C" },
+  extension_requested: { icon: <Hourglass size={13} />,     color: "#C2410C" },
+  extension_accepted:  { icon: <CalendarClock size={13} />, color: "#2563EB" },
+  extension_declined:  { icon: <Hourglass size={13} />,     color: "#94A3B8" },
+  deadline_reset:      { icon: <CalendarClock size={13} />, color: "#2563EB" },
+  review_automatic:    { icon: <Star size={13} />,          color: "#D97706" },
 };
 const FALLBACK_STYLE = { icon: <CircleDot size={13} />, color: "#64748B" };
 /** Event types that open an order's story; a log without one gets a synthetic first row. */
 const START_EVENTS = new Set(["order_placed", "order_accepted", "custom_order_accepted"]);
 
-const titleFor = (t: string) => t.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+// Titles that read better than the event name turned into words.
+const TITLE_OVERRIDE: Record<string, string> = {
+  order_late: "Deadline Passed",
+  extension_requested: "More Time Requested",
+  extension_accepted: "New Deadline Accepted",
+  extension_declined: "More Time Declined",
+  deadline_reset: "New Deadline Set",
+  review_automatic: "Automatic 5-Star Rating",
+};
+const titleFor = (t: string) => TITLE_OVERRIDE[t] ?? t.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 /* ── Styles (card, text and chip metrics) ── */
 
@@ -307,6 +323,7 @@ export default function OrderRecord({
   title = "Order Record",
   caption = "Everything that happened on this order in one timeline: activity, deliveries and revisions.",
   embedded = false,
+  showEvidence = false,
 }: {
   /** Absent on the negotiation page, where no order exists yet: only the rounds and pre-events show. */
   orderId?: number;
@@ -328,6 +345,11 @@ export default function OrderRecord({
    * so there is never a card inside a card with the same title twice.
    */
   embedded?: boolean;
+  /**
+   * Show each side's dispute evidence (statement + files) on its "Evidence Submitted" row, and
+   * files attached when a dispute was opened. The admin dispute page reads evidence here.
+   */
+  showEvidence?: boolean;
 }) {
   // The event log lives in React Query under the orders prefix, so every
   // `invalidateQueries({ queryKey: qk.orders.all() })` — after a party acts on the
@@ -380,6 +402,13 @@ export default function OrderRecord({
       dIdx += 1;
       row.badge = `Delivery #${dIdx}`;
       if (d) { row.note = d.note; row.attachments = d.attachments ?? []; }
+    }
+    if (showEvidence && (e.event_type === "evidence_submitted" || e.event_type === "dispute_opened")) {
+      const det = (e as OrderTimelineEvent).details;
+      const seq = det?.dispute_sequence ?? Math.max(disputeNo, 1);
+      row.badge = `Dispute #${seq}`;
+      if (det?.statement) row.note = det.statement;
+      if (det?.files?.length) row.attachments = det.files;
     }
     if (e.event_type === "revision_requested") {
       const r = revisions[rIdx];

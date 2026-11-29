@@ -205,7 +205,11 @@ export default function FinanceView({ mode }: { mode: Mode }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: qk.wallet(),
+    // Its own key under "wallet": checkout and the pay dialogs keep the bare wallet at
+    // qk.wallet(), and sharing that key with this { wallet, transactions } shape made checkout
+    // read the balance as NaN right after a visit to Finance. Invalidating qk.wallet() still
+    // refreshes this one too (prefix match).
+    queryKey: [...qk.wallet(), "finance"],
     queryFn: async () => {
       // Every transaction, not only the newest page: the filters below work on the whole history.
       const [walletResponse, transactions] = await Promise.all([

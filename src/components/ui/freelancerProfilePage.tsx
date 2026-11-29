@@ -40,7 +40,9 @@ const pill = css.raw({ borderRadius: "pill", h: "40px", boxShadow: "none" });
 const primaryRaw = css.raw({ bg: "#000", color: "#fff", textStyle: "body", px: "16px", _hover: { bg: "rgba(0,0,0,0.8)" } });
 const secRaw = css.raw({ bg: "surface", color: "ink", textStyle: "ui", px: "16px", borderColor: "hairlineStrong", _hover: { bg: "surface2", borderColor: "hairlineStrong" } });
 const heroPrimaryBtn = css(button.raw({ variant: "solid", size: "sm" }), pill, primaryRaw, { px: "22px" });
-const heroPrimaryBtnFull = css(button.raw({ variant: "solid", size: "sm", full: true }), pill, primaryRaw, { h: "44px" });
+// The first name in "Message …" is cut with "…" if it is too long for the button.
+const msgLabel = css({ minW: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+const heroPrimaryBtnFull = css(button.raw({ variant: "solid", size: "sm", full: true }), pill, primaryRaw, { h: "44px", "& svg": { flexShrink: 0 } });
 const heroPrimaryBtnBar = css(button.raw({ variant: "solid", size: "sm" }), pill, primaryRaw, { flex: 1, h: "46px" });
 const heroSecBtn = css(button.raw({ variant: "outline", size: "sm" }), pill, secRaw);
 const heroSecBtnFull = css(button.raw({ variant: "outline", size: "sm", full: true }), pill, secRaw, { h: "44px" });
@@ -67,7 +69,8 @@ const heroRow = css({ display: "flex", flexDirection: { base: "column", md: "row
 const avatarRing = css({ borderRadius: "50%", borderWidth: "4px", borderStyle: "solid", borderColor: "surface", bg: "surface" });
 const heroText = css({ flex: 1, minW: 0, pb: { md: "4px" } });
 const nameRow = css({ display: "flex", alignItems: "center", gap: "9px", flexWrap: "wrap" });
-const heroName = css({ textStyle: { base: "heading", md: "stat" }, fontWeight: 600 });
+// Long names (one unbroken word included) wrap instead of running out of the card.
+const heroName = css({ textStyle: { base: "heading", md: "stat" }, fontWeight: 600, overflowWrap: "anywhere" });
 const tagline = css({ textStyle: { base: "body", md: "lead" }, color: "ink", mt: "6px" });
 const noTagline = css({ color: "ink3" });
 const metaRow = css({ display: "flex", alignItems: "center", gap: "14px", mt: "10px", flexWrap: "wrap", textStyle: "ui", color: "ink2" });
@@ -107,7 +110,7 @@ const sideCard = cx(surfaceCard, css({ p: "22px" }));
 const ownerPill = css({ display: "inline-flex", alignItems: "center", gap: "7px", px: "11px", py: "6px", borderRadius: "pill", bg: "accentFill", color: "accent", textStyle: "micro", fontWeight: 600, mb: "14px" });
 const sideIdRow = css({ display: "flex", alignItems: "center", gap: "12px" });
 const sideIdText = css({ minW: 0 });
-const sideName = css({ textStyle: "body", fontWeight: 600 });
+const sideName = css({ textStyle: "body", fontWeight: 600, lineClamp: 2, overflowWrap: "anywhere" });
 const sideTagline = css({ textStyle: "meta", color: "ink2", mt: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 const sideActions = css({ display: "flex", flexDirection: "column", gap: "9px", mt: "18px" });
 const sideActionRow = css({ display: "flex", gap: "9px" });
@@ -131,7 +134,7 @@ const certMain = css({ flex: 1, minW: 0 });
 const certLink = css({ textStyle: "meta", fontWeight: 600, color: "var(--colors-accent) !important", textDecoration: "none", whiteSpace: "nowrap", _hover: { textDecoration: "underline !important" } });
 
 const twoColGrid = css({ display: "grid", gridTemplateColumns: { base: "1fr", sm: "1fr 1fr" }, gap: "16px" });
-const twoColGridRepeat = css({ display: "grid", gridTemplateColumns: { base: "1fr", sm: "repeat(2, 1fr)" }, gap: "16px" });
+const twoColGridRepeat = css({ display: "grid", gridTemplateColumns: { base: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }, gap: "16px" });
 const portfolioCard = cva({
   base: { borderWidth: "1px", borderStyle: "solid", borderColor: "hairline", borderRadius: "14px", overflow: "hidden", bg: "surface", transition: "box-shadow .15s, transform .12s, border-color .15s", _hover: { boxShadow: "0 1px 2px rgba(0,0,0,0.04), 0 12px 30px rgba(0,0,0,0.08)", transform: "translateY(-2px)", borderColor: "hairlineStrong" } },
   variants: { clickable: { true: { cursor: "pointer" }, false: { cursor: "default" } } },
@@ -454,7 +457,7 @@ export function FreelancerProfilePage({ profile }: FreelancerProfilePageProps) {
               <div className={sideIdRow}>
                 <ProfileAvatar name={name} src={avatar} size={48} verified={isVerified} />
                 <div className={sideIdText}>
-                  <p className={sideName}>{name}</p>
+                  <p className={sideName} title={name}>{name}</p>
                   <p className={sideTagline}>{profile.tagline || (isVerified ? "Verified freelancer" : "Freelancer on KickAir")}</p>
                 </div>
               </div>
@@ -463,7 +466,7 @@ export function FreelancerProfilePage({ profile }: FreelancerProfilePageProps) {
                   <button type="button" onClick={() => router.push("/dashboard/freelancer")} className={heroSecBtnFull}><Pencil size={16} />Edit profile</button>
                 ) : (
                   <>
-                    <button type="button" onClick={handleMessage} disabled={messaging} className={heroPrimaryBtnFull}>{messaging ? <Spinner size={16} className={whiteSpinner} /> : <MessageCircle size={16} />}Message {name.split(" ")[0]}</button>
+                    <button type="button" onClick={handleMessage} disabled={messaging} className={heroPrimaryBtnFull}>{messaging ? <Spinner size={16} className={whiteSpinner} /> : <MessageCircle size={16} />}<span className={msgLabel}>Message {name.split(" ")[0]}</span></button>
                     <div className={sideActionRow}>
                       {SHOW_SAVE_BUTTONS && <button type="button" onClick={() => setIsFavorite(!isFavorite)} aria-pressed={isFavorite} className={heroSecBtnFlex}><Heart size={16} fill={isFavorite ? "currentColor" : "none"} />Save</button>}
                       <button type="button" onClick={() => sharePage(shareTitle)} className={heroSecBtnFlex}><Share2 size={16} />Share</button>

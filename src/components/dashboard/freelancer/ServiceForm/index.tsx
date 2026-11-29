@@ -654,8 +654,10 @@ export default function ServiceForm({ service, onBack }: ServiceFormProps) {
             type="button"
             onClick={handleSaveDraft}
             disabled={submitting || savingDraft}
+            // On a live service, saving as a draft takes it off KickAir; the label says so.
+            title={service?.status === "active" ? "Takes this service off KickAir and keeps it as a private draft. Publish it again any time." : undefined}
             className={cx(bigBtnBase, draftBtn)}>
-            {savingDraft ? <Spinner size={18} className={css({ color: "ink2" })} /> : "Save as Draft"}
+            {savingDraft ? <Spinner size={18} className={css({ color: "ink2" })} /> : service?.status === "active" ? "Save as draft / Delist" : "Save as Draft"}
           </button>
 
           <button

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { FileText, Sparkles } from "lucide-react";
+import { ArrowRight, FileText, Sparkles } from "lucide-react";
 import { css, cva, cx } from "styled-system/css";
 import { Pager, Spinner } from "@/components/ds";
 import { qk } from "@/lib/queryKeys";
@@ -13,6 +13,15 @@ import { formatUsd } from "@/lib/format";
 
 type Filter = "all" | ProposalStatus;
 
+// "Go to order" strip on an accepted proposal's card.
+const orderRow = css({ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", mt: "14px", pt: "12px", borderTopWidth: "1px", borderTopStyle: "solid", borderTopColor: "hairline" });
+const orderRowText = css({ textStyle: "meta", color: "successText" });
+const goOrderBtn = css({
+  display: "inline-flex", alignItems: "center", gap: "6px", h: "36px", px: "14px", m: 0, border: "none", borderRadius: "pill",
+  bg: "#000", color: "#fff", textStyle: "ui", fontWeight: 500, cursor: "pointer", flexShrink: 0,
+  _hover: { bg: "#222" }, _focusVisible: { outline: "none", boxShadow: "focusRing" },
+  "& svg": { flexShrink: 0 },
+});
 const STATUS_CLASS: Record<ProposalStatus, string> = {
   pending: css({ bg: "rgba(234,88,12,0.1)", color: "pendingText" }),
   accepted: css({ bg: "rgba(22,163,74,0.1)", color: "successText" }),
@@ -176,10 +185,13 @@ export default function ProposalsContent() {
         ) : (
           <div className={cardList}>
             {filtered.map(proposal => (
-              <button
+              // A div, not a button: an accepted proposal's card holds its own "Go to order" button.
+              <div
                 key={proposal.id}
-                type="button"
+                role="link"
+                tabIndex={0}
                 onClick={() => router.push(`/proposals/${proposal.id}`)}
+                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/proposals/${proposal.id}`); } }}
                 className={proposalCard}>
                 <div className={cardRow}>
                   <div className={cardMain}>
@@ -212,7 +224,20 @@ export default function ProposalsContent() {
                     </span>
                   </div>
                 </div>
-              </button>
+                {/* The client hired you: the work now happens on the order (deliver, dispute). */}
+                {proposal.status === "accepted" && proposal.order_id && (
+                  <div className={orderRow}>
+                    <span className={orderRowText}>The client hired you. Deliver the work on the order.</span>
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); router.push(`/dashboard/freelancer/orders/${proposal.order_id}`); }}
+                      className={goOrderBtn}>
+                      Go to order
+                      <ArrowRight size={16} />
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         )}

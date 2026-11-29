@@ -61,7 +61,7 @@ export function ProfileAvatar({ name, src, size = 72, hue, verified, editable, o
 
 /* ── Stars ── */
 const AMBER = "#d97706";
-const glyphSvg = css({ display: "block" });
+const glyphSvg = css({ display: "block", flexShrink: 0 });
 export function StarGlyph({ size = 14, color = AMBER }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={color} className={glyphSvg}>
@@ -73,15 +73,19 @@ const starsWrap = css({ position: "relative", display: "inline-flex", flex: "non
 const starsRow = css({ display: "flex", position: "static" });
 const starsRowClip = css({ display: "flex", position: "absolute", inset: 0, overflow: "hidden" });
 // gap / clip width come from props at runtime, so they stay inline.
-function StarsRow({ color, clip, gap, pct, size }: { color: string; clip?: boolean; gap: number; pct: number; size: number }) {
+function StarsRow({ color, clip, gap, pct, size }: { color: string; clip?: boolean; gap: number; pct: number; size: number }) /* pct = clip width in px */ {
   return (
-    <div className={clip ? starsRowClip : starsRow} style={{ gap: `${gap}px`, width: clip ? `${pct}%` : undefined }}>
+    <div className={clip ? starsRowClip : starsRow} style={{ gap: `${gap}px`, width: clip ? `${pct}px` : undefined }}>
       {[0, 1, 2, 3, 4].map(i => <StarGlyph key={i} size={size} color={color} />)}
     </div>
   );
 }
 export function Stars5({ rating, size = 15, gap = 2 }: { rating: number; size?: number; gap?: number }) {
-  const pct = (Math.max(0, Math.min(5, rating)) / 5) * 100;
+  // Width of the gold row in px: whole stars plus their gaps, then the part of the next star.
+  // (A percentage of the row would count the gaps and fill the stars a little wrong.)
+  const r = Math.max(0, Math.min(5, rating || 0));
+  const whole = Math.floor(r);
+  const pct = whole * (size + gap) + (r - whole) * size;
   return (
     <div className={starsWrap} aria-label={`${rating} out of 5`}>
       <StarsRow color="rgba(0,0,0,0.12)" gap={gap} pct={pct} size={size} />

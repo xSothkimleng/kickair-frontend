@@ -39,7 +39,7 @@ export function FreelancerCard({ profile }: FreelancerCardProps) {
             ? <img src={avatarUrl} alt="" className={k.avatarImg} />
             : <span className={k.avatarFallback}>{k.initials(name)}</span>}
           <div className={css({ flex: 1, minW: 0, pt: "1px" })}>
-            <div className={cx(k.name, css({ mb: "2px" }))}>{name}</div>
+            <div className={cx(k.name, css({ mb: "2px" }))} title={name}>{name}</div>
             <div className={tagline}>{profile.tagline || ""}</div>
             {profile.location && (
               <div className={cx(k.row, css({ gap: "4px", color: "ink3" }))}>
