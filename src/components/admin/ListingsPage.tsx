@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { css, cx } from "styled-system/css";
-import { Check, ExternalLink, Paperclip, Store, Tag } from "lucide-react";
+import { Check, Columns2, ExternalLink, Paperclip, Store, Tag } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Service } from "@/types/service";
 import type { JobPost } from "@/types/job";
@@ -15,11 +15,12 @@ import { categoryLine, type Categorised } from "@/lib/categoryLine";
 import { Avatar, Btn, Drawer, EmptyState, ErrorState, Field, Loading, Modal, Pager, Panel, Pill, Segmented, Select, Tabs, Textarea, button, kvList, page, PageHeader, row, stack, table, text } from "./ui";
 import { ago, errorMessage, money, shortDate, waiting } from "./format";
 import { listingLabel, type ListingStatus } from "./labels";
+import { ListingCompareModal, compareListings } from "./ListingCompare";
 
 type Kind = "service" | "job";
 
 /** One row shape for both services and job posts. */
-interface Listing {
+export interface Listing {
   id: number; kind: Kind; title: string; status: ListingStatus; submitted: string;
   owner: { id: number | null; name: string; avatar: string | null; sub: string | null };
   /** "Web Development › Podcast editing" when the owner typed their own words, else the category name. */
@@ -35,6 +36,9 @@ interface Listing {
   custom?: { minBudget: number | null; hourlyRate: number | null; instructions: string | null } | null;
   /** The public page as buyers see it. The API lets an admin open it before the listing is live. */
   href: string;
+  /** Services: the listing as it was last approved, to compare with an edit under review. */
+  before?: Listing | null;
+  approvedAt?: string | null;
 }
 
 const API_STATUS: Record<Kind, Record<ListingStatus, string>> = {
@@ -70,6 +74,8 @@ function fromService(s: Service): Listing {
     faqs: (s.faqs ?? []).filter((f) => f.question?.trim() || f.answer?.trim()), tags: (s.search_tags ?? []).filter((t) => t.trim()), location: s.location,
     custom: s.custom_orders_enabled ? { minBudget: s.custom_min_budget ?? null, hourlyRate: s.custom_hourly_rate ?? null, instructions: s.custom_instructions ?? null } : null,
     href: `/explore-services/${s.id}`,
+    before: s.approved_snapshot ? fromService({ ...s, ...s.approved_snapshot, status: s.status, freelancer_profile: s.freelancer_profile, approved_snapshot: null } as Service) : null,
+    approvedAt: s.approved_at ?? null,
   };
 }
 function fromJob(j: JobPost): Listing {
@@ -118,6 +124,7 @@ export default function ListingsPage() {
   const [disable, setDisable] = useState<{ id: number; reason: string } | null>(null);
   const [assign, setAssign] = useState<{ id: number; thenApprove: boolean; categoryId: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
   useEffect(() => { if (params.get("kind") === "job") setKind("job"); }, [params]);
 
   const stats = useAdminStats();
@@ -251,7 +258,7 @@ export default function ListingsPage() {
         <Pager meta={query.data?.meta} onPage={setPageNo} noun={kind === "service" ? "services" : "job posts"} />
       </Panel>
 
-      <Drawer open={!!current} onClose={() => setPreview(null)} title={current?.title ?? ""} subtitle={current ? <>{current.kind === "service" ? "Service" : "Job post"} · {catLabel(current).toLowerCase()} {ago(current.submitted)}</> : null}
+      <Drawer open={!!current} onClose={() => { setPreview(null); setCompareOpen(false); }} title={current?.title ?? ""} subtitle={current ? <>{current.kind === "service" ? "Service" : "Job post"} · {catLabel(current).toLowerCase()} {ago(current.submitted)}</> : null}
         footer={current ? <><Btn variant="ghost" onClick={() => setPreview(null)}>Close</Btn>{actionsFor(current, "md")}</> : null}>
         {current ? (
           <div className={stack({ gap: 4 })}>
@@ -290,6 +297,20 @@ export default function ListingsPage() {
                   ? " It is not on the site yet. File this listing under an existing subcategory, or sort it in Catalog."
                   : " Approving this listing adds it to the site for everyone. If it duplicates an existing one, file the listing under that instead."}
               </div>
+            ) : null}
+            {current.kind === "service" && current.status === "pending" ? (
+              current.before ? (() => {
+                const changed = compareListings(current.before, current).filter((r) => r.changed);
+                return (
+                  <div className={cx(stack({ gap: 2 }), css({ p: "12px", borderRadius: "10px", bg: "var(--td-blue-soft)" }))}>
+                    <p className={text({ size: "meta", weight: 600 })}>
+                      {changed.length ? `Edited after approval: ${changed.length} ${changed.length === 1 ? "part" : "parts"} changed` : "Re-submitted without visible changes"}
+                    </p>
+                    {changed.length ? <p className={text({ size: "meta", tone: 2 })}>{changed.map((r) => (r.note ? `${r.label} (${r.note})` : r.label)).join(" · ")}</p> : null}
+                    <div><Btn size="sm" onClick={() => setCompareOpen(true)}><Columns2 size={14} /> Compare with the approved version</Btn></div>
+                  </div>
+                );
+              })() : <p className={cx(text({ size: "meta", tone: 3 }), css({ p: "12px", borderRadius: "10px", border: "1px dashed var(--td-line-2)" }))}>New listing: there is no earlier approved version to compare with.</p>
             ) : null}
             {current.reason ? <div className={cx(text({ size: "meta" }), css({ p: "12px", bg: "var(--td-red-soft)", color: "var(--td-red)", borderRadius: "10px" }))}>{current.reason}</div> : null}
             <Link href={current.owner.id ? `/admin/people/${current.owner.id}` : "#"} className={cx(row({ gap: 3 }), css({ p: "12px", borderRadius: "10px", border: "1px solid var(--td-line)", _hover: { bg: "var(--td-surface-2)" } }))}>
@@ -353,6 +374,8 @@ export default function ListingsPage() {
           </div>
         ) : null}
       </Drawer>
+
+      {current?.before ? <ListingCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} before={current.before} after={current} approvedAt={current.approvedAt ?? null} /> : null}
 
       <Modal open={!!reject} onClose={() => setReject(null)} title="Reject this listing" description="The owner sees your reason and can edit and resubmit." size="sm"
         footer={<><Btn variant="ghost" onClick={() => setReject(null)}>Cancel</Btn><Btn variant="danger" disabled={!reject?.reason.trim() || busyId != null} onClick={confirmReject}>Reject</Btn></>}>

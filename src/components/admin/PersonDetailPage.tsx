@@ -114,7 +114,10 @@ export default function PersonDetailPage({ id }: { id: number }) {
       {status === "active" && p.account_status.deactivated_at ? (
         <div className={banner} data-kind="deactivated">
           <PauseCircle size={16} />
-          <p className={text({ weight: 600, size: "meta" })}>{`Deactivated by the user ${ago(p.account_status.deactivated_at)}. Hidden from the marketplace; signing in again within 30 days brings the account back.`}</p>
+          <div>
+            <p className={text({ weight: 600, size: "meta" })}>{`Deactivated by the user ${ago(p.account_status.deactivated_at)}. Hidden from the marketplace; signing in again within 30 days brings the account back.`}</p>
+            {p.account_status.deactivation_reason ? <p className={text({ size: "meta" })}>{`Reason: ${p.account_status.deactivation_reason}`}</p> : null}
+          </div>
         </div>
       ) : null}
 

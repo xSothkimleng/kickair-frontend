@@ -12,4 +12,5 @@ export { default as SavedPaymentMethods } from "./SavedPaymentMethods";
 export { default as TopUpDialog } from "./TopUpDialog";
 export { default as WithdrawDialog } from "./WithdrawDialog";
 export { usePaymentProcessing } from "./usePaymentProcessing";
+export { default as ListingChangedDialog, type ListingChange } from "./ListingChangedDialog";
 export { fmtUsd } from "./format";

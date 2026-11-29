@@ -117,12 +117,30 @@ const NETWORK_ERROR = "Unable to reach the server. Check your connection and try
 // Unexpected server failures (5xx) are masked behind a generic message while the
 // real developer error is logged to the browser console only. Intentional 4xx
 // errors (validation, auth, etc.) keep their server message — those are for the user.
-function toUserFacingError(status: number, body: { message?: string; debug?: unknown }): Error {
+function toUserFacingError(status: number, body: { message?: string; debug?: unknown; errors?: unknown }): Error {
   if (status >= 500) {
     console.error(`[API ${status}]`, body?.debug ?? body?.message ?? "Server error");
     return new Error(GENERIC_SERVER_ERROR);
   }
-  return new Error(body?.message || `Request failed (${status})`);
+  // Keep the status and the API's `errors` payload on the error, for callers that act on a code.
+  return Object.assign(new Error(body?.message || `Request failed (${status})`), { status, errors: body?.errors });
+}
+
+/** Why a service package can't be bought right now (see OrderController::purchaseProblem). */
+export interface PurchaseBlock {
+  code: "service_updating" | "service_unavailable" | "price_changed";
+  message: string;
+  old_price?: number;
+  new_price?: number;
+}
+
+const PURCHASE_BLOCK_CODES = ["service_updating", "service_unavailable", "price_changed"];
+
+/** The purchase problem carried by an order / check error, or null for any other error. */
+export function purchaseBlock(err: unknown): PurchaseBlock | null {
+  const errors = (err as { errors?: { code?: unknown } } | null)?.errors;
+  if (!errors || typeof errors.code !== "string" || !PURCHASE_BLOCK_CODES.includes(errors.code)) return null;
+  return { ...(errors as PurchaseBlock), message: (err as Error).message };
 }
 
 class ApiClient {
@@ -290,8 +308,13 @@ class ApiClient {
   // Switches the account off: the profile and listings leave the marketplace and every
   // session ends. Signing in again within 30 days brings it back. Refused (422) while
   // the user still has open orders.
-  async deactivateAccount(): Promise<void> {
-    await this.request("/api/account/deactivate", { method: "POST" });
+  /** Asks whether a package can still be bought at this price, before any money moves. */
+  async checkOrder(pricingOptionId: number, expectedPrice: number): Promise<void> {
+    await this.post("/api/orders/check", { pricing_option_id: pricingOptionId, expected_price: expectedPrice });
+  }
+
+  async deactivateAccount(reason: string): Promise<void> {
+    await this.post("/api/account/deactivate", { reason });
     this.clearToken();
   }
 
@@ -348,8 +371,10 @@ class ApiClient {
     return response.data;
   }
 
-  async changePassword(data: { current_password: string; password: string; password_confirmation: string }): Promise<void> {
-    await this.put("/api/auth/password", data);
+  /** Changes the password, or creates the first one on an account that has none (Google sign-up): then `current_password` is left out. */
+  async changePassword(data: { current_password?: string; password: string; password_confirmation: string }): Promise<{ user: User; message: string }> {
+    const response = await this.put("/api/auth/password", data);
+    return { user: response.data, message: response.message };
   }
 
   async getSessions(): Promise<Array<{ id: number; name: string; last_used_at: string | null; created_at: string; current: boolean }>> {
@@ -477,12 +502,12 @@ class ApiClient {
 
   async uploadProfileImage(file: File): Promise<User> {
     const response = await this.uploadFile("/api/auth/profile-image", file, "image");
-    return response.data.user;
+    return response.data;
   }
 
   async deleteProfileImage(): Promise<User> {
     const response = await this.delete("/api/auth/profile-image");
-    return response.data.user;
+    return response.data;
   }
 
   // ============================================
@@ -1364,6 +1389,8 @@ export interface AdminAccountStatus {
   ban_reason: string | null;
   /** Set while the user has switched their own account off in Settings. */
   deactivated_at?: string | null;
+  /** What the user picked or typed when deactivating. */
+  deactivation_reason?: string | null;
 }
 
 export interface AdminUserDetail {

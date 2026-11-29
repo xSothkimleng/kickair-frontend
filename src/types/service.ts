@@ -123,6 +123,9 @@ export interface Service {
   custom_instructions?: string | null;
   // The viewing client's own open custom order for this service, if any (else null).
   my_active_custom_order?: { id: number; status: string } | null;
+  /** Admins only: the listing as it was last approved, to compare with an edit under review. */
+  approved_snapshot?: Partial<Service> | null;
+  approved_at?: string | null;
   created_at: string;
   updated_at: string;
   feature_image_id: number | null;

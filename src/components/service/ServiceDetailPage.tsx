@@ -1011,8 +1011,8 @@ export function ServiceDetailPage({ serviceId }: ServiceDetailPageProps) {
         <div className={guardBodyCss}>
           <p className={guardTitleCss}>This service was just updated</p>
           <p className={guardTextCss}>
-            This service was just updated by the freelancer and is awaiting admin approval. It&apos;s no longer
-            available in its current form.
+            This service was just updated by the freelancer and is awaiting approval. Therefore, this service is
+            temporarily not available.
           </p>
         </div>
         <div className={guardActionsCss}>

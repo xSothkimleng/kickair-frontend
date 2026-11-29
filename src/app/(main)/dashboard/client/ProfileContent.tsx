@@ -131,7 +131,13 @@ export default function ProfileContent() {
   const [industries, setIndustries] = useState<Industry[]>([]);
   const [loadingIndustries, setLoadingIndustries] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  // A logo picked or removed here is only a preview until Save changes.
+  const [pendingAvatar, setPendingAvatar] = useState<{ file: File; url: string } | null>(null);
+  const [pendingAvatarRemove, setPendingAvatarRemove] = useState(false);
+  const photoChanged = pendingAvatar !== null || pendingAvatarRemove;
+  useEffect(() => () => {
+    if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.url);
+  }, [pendingAvatar]);
 
   useEffect(() => {
     const loadIndustries = async () => {
@@ -155,7 +161,8 @@ export default function ProfileContent() {
   // flagged by change events: the industry field reports its value while it fills
   // itself in on load, which used to mark an untouched form as unsaved.
   const saved = formFromProfile(user?.client_profile);
-  const hasUnsavedChanges = !!user?.client_profile && (Object.keys(saved) as (keyof ProfileForm)[]).some(key => String(formData[key]).trim() !== String(saved[key]).trim());
+  const formChanged = !!user?.client_profile && (Object.keys(saved) as (keyof ProfileForm)[]).some(key => String(formData[key]).trim() !== String(saved[key]).trim());
+  const hasUnsavedChanges = formChanged || photoChanged;
 
   const handleInputChange = (field: string, value: string | number) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -171,22 +178,30 @@ export default function ProfileContent() {
   };
 
   const handleSaveChanges = async () => {
-    if (!user?.client_profile) return;
     setSaving(true);
     try {
-      // Send cleared fields as null (not undefined) — undefined keys are dropped
-      // from the JSON body, so the API would silently keep the old value.
-      const website = formData.website.trim();
-      const requestData: ClientProfileRequest = {
-        company_name: formData.company_name || null,
-        industry_id: formData.industry_id ? Number(formData.industry_id) : null,
-        industry_other: formData.industry_other.trim() || null,
-        company_size: formData.company_size || null,
-        location: formData.location || null,
-        website: website && !/^[a-z][a-z0-9+.-]*:\/\//i.test(website) ? `https://${website}` : website || null,
-        about: formData.about || null,
-      };
-      await api.updateClientProfile(user.client_profile.id, requestData);
+      if (pendingAvatar) {
+        await api.uploadProfileImage(pendingAvatar.file);
+        setPendingAvatar(null);
+      } else if (pendingAvatarRemove) {
+        await api.deleteProfileImage();
+        setPendingAvatarRemove(false);
+      }
+      if (user?.client_profile && formChanged) {
+        // Send cleared fields as null (not undefined) — undefined keys are dropped
+        // from the JSON body, so the API would silently keep the old value.
+        const website = formData.website.trim();
+        const requestData: ClientProfileRequest = {
+          company_name: formData.company_name || null,
+          industry_id: formData.industry_id ? Number(formData.industry_id) : null,
+          industry_other: formData.industry_other.trim() || null,
+          company_size: formData.company_size || null,
+          location: formData.location || null,
+          website: website && !/^[a-z][a-z0-9+.-]*:\/\//i.test(website) ? `https://${website}` : website || null,
+          about: formData.about || null,
+        };
+        await api.updateClientProfile(user.client_profile.id, requestData);
+      }
       await refreshUser();
       toast.success("Profile updated successfully!");
     } catch (error) {
@@ -209,33 +224,19 @@ export default function ProfileContent() {
       toast.error("File size must be less than 5MB.");
       return;
     }
-    setUploadingImage(true);
-    try {
-      await api.uploadProfileImage(file);
-      await refreshUser();
-      toast.success("Profile picture updated!");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to upload image";
-      toast.error(message);
-    } finally {
-      setUploadingImage(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+    setPendingAvatar({ file, url: URL.createObjectURL(file) });
+    setPendingAvatarRemove(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleDeleteImage = async () => {
-    if (!user?.avatar_url) return;
-    setUploadingImage(true);
-    try {
-      await api.deleteProfileImage();
-      await refreshUser();
-      toast.success("Profile picture removed.");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to remove image";
-      toast.error(message);
-    } finally {
-      setUploadingImage(false);
-    }
+  const handleDeleteImage = () => {
+    setPendingAvatar(null);
+    setPendingAvatarRemove(true);
+  };
+
+  const handleUndoImage = () => {
+    setPendingAvatar(null);
+    setPendingAvatarRemove(false);
   };
 
   if (authLoading) {
@@ -281,8 +282,8 @@ export default function ProfileContent() {
       <div className={identityCard}>
         <div className={identityRow}>
           <div className={avatarWrap}>
-            <ProfileAvatar name={formData.company_name || user.name} src={user.avatar_url} size={76} />
-            {uploadingImage && (
+            <ProfileAvatar name={formData.company_name || user.name} src={pendingAvatar?.url ?? (pendingAvatarRemove ? null : user.avatar_url)} size={76} />
+            {saving && photoChanged && (
               <div className={uploadingOverlay}>
                 <Spinner size={20} style={{ color: "white" }} />
               </div>
@@ -295,12 +296,14 @@ export default function ProfileContent() {
               {industryName || formData.location ? [industryName, formData.location].filter(Boolean).join(" · ") : "Add a logo and details below"}
             </p>
             <div className={identityActions}>
-              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploadingImage} className={secBtn}>
+              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={saving} className={secBtn}>
                 <Camera size={15} />Change
               </button>
-              {user.avatar_url && (
-                <button type="button" onClick={handleDeleteImage} disabled={uploadingImage} className={ghostBtn}>Remove</button>
-              )}
+              {photoChanged ? (
+                <button type="button" onClick={handleUndoImage} disabled={saving} className={ghostBtn}>Undo</button>
+              ) : user.avatar_url ? (
+                <button type="button" onClick={handleDeleteImage} disabled={saving} className={ghostBtn}>Remove</button>
+              ) : null}
             </div>
           </div>
         </div>

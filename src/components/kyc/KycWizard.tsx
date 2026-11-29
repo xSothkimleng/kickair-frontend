@@ -357,6 +357,22 @@ const dropzoneCss = css({
   transition: "all .15s",
   _hover: { bg: "#EFF6FF", borderColor: "accent" },
 });
+// The API takes JPG, PNG or WebP up to 10 MB (KycController). Checking the same rule
+// when a file is picked stops an SVG or a huge photo from failing only at submit.
+const KYC_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+const KYC_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const KYC_MAX_MB = 10;
+const KYC_FORMATS_TEXT = `JPG, PNG or WebP, up to ${KYC_MAX_MB} MB`;
+
+function kycFileProblem(file: File): string | null {
+  if (!KYC_TYPES.includes(file.type)) return "This file type isn't accepted. Use a JPG, PNG or WebP photo.";
+  if (file.size > KYC_MAX_MB * 1024 * 1024) return `This photo is larger than ${KYC_MAX_MB} MB. Use a smaller one.`;
+  return null;
+}
+
+const fileErrorCss = css({ mt: "8px", textStyle: "meta", color: "#B91C1C" });
+const formatsNoteCss = css({ mt: "10px", textStyle: "meta", color: "muted" });
+
 const dropzoneIconCss = css({ color: "muted", mb: "8px" });
 const dropzoneTitleCss = css({ textStyle: "ui", fontWeight: 600, color: "heading" });
 const dropzoneSubCss = css({ textStyle: "micro", color: "muted" });
@@ -364,10 +380,16 @@ const dropzoneSubCss = css({ textStyle: "micro", color: "muted" });
 function UploadTile({ label, file, onFile, onClear }: { label: string; file: File | null; onFile: (f: File) => void; onClear: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const url = useObjectUrl(file);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const pick = (f: File) => {
+    const problem = kycFileProblem(f);
+    setFileError(problem);
+    if (!problem) onFile(f);
+  };
   return (
     <div>
       <p className={tileLabelCss}>{label}</p>
-      <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
+      <input ref={inputRef} type="file" accept={KYC_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ""; }} />
       {file && url ? (
         <div>
           <div className={previewFrameCss}>
@@ -393,6 +415,7 @@ function UploadTile({ label, file, onFile, onClear }: { label: string; file: Fil
           <p className={dropzoneSubCss}>Show all 4 corners</p>
         </button>
       )}
+      {fileError && <p role="alert" className={fileErrorCss}>{fileError}</p>}
     </div>
   );
 }
@@ -436,6 +459,7 @@ function CaptureStep({ docType, front, back, setFront, setBack, onBack, onContin
         <UploadTile label={isCard ? "Front" : "Photo page"} file={front} onFile={setFront} onClear={() => setFront(null)} />
         {isCard && <UploadTile label="Back" file={back} onFile={setBack} onClear={() => setBack(null)} />}
       </div>
+      <p className={formatsNoteCss}>{KYC_FORMATS_TEXT} each.</p>
       <div className={hintsRowCss}>
         {CAPTURE_HINTS.map(([t, ic]) => (
           <div key={t} className={hintChipCss}>
@@ -472,6 +496,12 @@ function SelfieStep({ selfie, setSelfie, onBack, onContinue }: { selfie: File | 
   const [cam, setCam] = useState<Cam>(selfie ? "preview" : "prompt");
   const previewUrl = useObjectUrl(selfie);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const pickUpload = (f: File) => {
+    const problem = kycFileProblem(f);
+    setUploadError(problem);
+    if (!problem) { setSelfie(f); setCam("preview"); }
+  };
 
   if (cam === "camera") {
     return (
@@ -494,11 +524,12 @@ function SelfieStep({ selfie, setSelfie, onBack, onContinue }: { selfie: File | 
               Try the camera again
             </button>
             <div className={stackBelowCss}>
-              <input ref={uploadRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { setSelfie(f); setCam("preview"); } e.target.value = ""; }} />
+              <input ref={uploadRef} type="file" accept={KYC_ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickUpload(f); e.target.value = ""; }} />
               <button type="button" onClick={() => uploadRef.current?.click()} className={secondaryBtn}>
                 <CloudUpload size={20} className={startIconCss} />
                 Upload a photo instead
               </button>
+              {uploadError ? <p role="alert" className={fileErrorCss}>{uploadError}</p> : <p className={formatsNoteCss}>{KYC_FORMATS_TEXT}.</p>}
             </div>
           </>
         }

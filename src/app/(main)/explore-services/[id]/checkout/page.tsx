@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Clock, CreditCard, Info, Lock, Plus, RotateCw, ShieldCheck, Wallet } from "lucide-react";
 import { css, cva, cx } from "styled-system/css";
 import { Alert, Spinner } from "@/components/ds";
-import { api } from "@/lib/api";
+import { api, purchaseBlock } from "@/lib/api";
+import { useServiceListingLive } from "@/hooks/useServiceListingLive";
 import { qk } from "@/lib/queryKeys";
 import { useAuth } from "@/components/context/AuthContext";
 import { usePurchaseGate, type PurchaseSummary } from "@/components/purchase/PurchaseGate";
@@ -26,6 +27,8 @@ import {
   PriceRow,
   StatusChip,
   TopUpDialog,
+  ListingChangedDialog,
+  type ListingChange,
   fmtUsd,
   usePaymentProcessing,
   type AbaMethod,
@@ -204,6 +207,16 @@ function CheckoutContent() {
   // Paying from the wallet asks once more before the money moves; a bank payment already has its own review step.
   const [confirmOpen, setConfirmOpen] = useState(false);
   const createdOrderId = useRef<number | null>(null);
+  // Set when the service changed while checkout was open (edited, taken down, or repriced).
+  const [listingChange, setListingChange] = useState<ListingChange | null>(null);
+
+  // The freelancer edited or removed the service while this page was open: say so straight away.
+  useServiceListingLive(Number(serviceId), (status) => {
+    if (status === "active") return;
+    setListingChange(c => c ?? (status === "pending_review"
+      ? { code: "service_updating", message: "This service was just updated by the freelancer and is awaiting approval. Therefore, this service is temporarily not available." }
+      : { code: "service_unavailable", message: "This service is no longer available. The freelancer has taken it off KickAir for now." }));
+  });
 
   const { data: service, isLoading, error } = useQuery({
     queryKey: qk.services.detail(serviceId),
@@ -261,10 +274,22 @@ function CheckoutContent() {
       // wallet funds the full order: one pool, one escrow entry. That is the shortfall
       // when the wallet pays part, and the whole price when the buyer chose to pay it
       // all by bank (skipping the deposit there made the wallet pay as well).
+      let deposited = 0;
       if (paySource === "aba") {
         await api.post("/api/wallet/deposit", { amount: bankCharge });
+        deposited = bankCharge;
       }
-      const res: CreateOrderResponse = await api.post("/api/orders", { pricing_option_id: selectedPricing.id });
+      let res: CreateOrderResponse;
+      try {
+        res = await api.post("/api/orders", { pricing_option_id: selectedPricing.id, expected_price: total });
+      } catch (e) {
+        const block = purchaseBlock(e);
+        if (block) {
+          setListingChange({ ...block, deposited: deposited || undefined });
+          if (deposited) qc.invalidateQueries({ queryKey: qk.wallet() });
+        }
+        throw e;
+      }
       createdOrderId.current = res.data.id;
       setOrderReference(res.data.reference ?? `ORD-${String(res.data.id).padStart(6, "0")}`);
       await qc.invalidateQueries({ queryKey: qk.wallet() });
@@ -274,6 +299,7 @@ function CheckoutContent() {
     onSuccessPrimary: () => router.push(createdOrderId.current ? `/dashboard/orders/${createdOrderId.current}` : "/dashboard/client"),
     onSuccessDone: () => router.push("/explore-services"),
     reference: { success: orderReference ?? undefined },
+    onBlocked: e => purchaseBlock(e) != null,
   });
 
   const canPay = paySource === "wallet" ? !insufficient : paySource === "aba" && !!abaMethod;
@@ -292,9 +318,24 @@ function CheckoutContent() {
     if (!authLoading) ensureCanPurchase();
   }, [authLoading, ensureCanPurchase]);
 
-  const handleConfirm = () => {
+  const [checking, setChecking] = useState(false);
+  const handleConfirm = async () => {
     if (!selectedPricing) return;
     if (!ensureCanPurchase()) return;
+    // Make sure the service is still on sale at this price before any money moves.
+    setChecking(true);
+    try {
+      await api.checkOrder(selectedPricing.id, total);
+    } catch (e) {
+      const block = purchaseBlock(e);
+      if (block) {
+        setListingChange(block);
+        return;
+      }
+      // Anything else: carry on, placing the order checks again.
+    } finally {
+      setChecking(false);
+    }
     if (paySource === "wallet" && !insufficient) setConfirmOpen(true);
     // ABA charges only the shortfall (or the full price when the wallet is empty).
     else if (paySource === "aba" && abaMethod) flow.startAba(abaMethod, bankCharge);
@@ -512,10 +553,10 @@ function CheckoutContent() {
             <div className={ctaWrapCss}>
               <button
                 type='button'
-                disabled={!canPay}
+                disabled={!canPay || checking}
                 onClick={handleConfirm}
                 className={pillButton({ tone: "black", size: "lg", full: true })}>
-                {paySource === "wallet" ? <Check size={16} /> : <Lock size={16} />}
+                {checking ? <Spinner size={16} /> : paySource === "wallet" ? <Check size={16} /> : <Lock size={16} />}
                 {paySource === "wallet"
                   ? MONEY.acceptAndPay
                   : shortfall > 0
@@ -554,6 +595,12 @@ function CheckoutContent() {
       />
       {flow.overlay}
       {gateDialog}
+      <ListingChangedDialog
+        change={listingChange}
+        onBack={() => router.push(`/explore-services/${serviceId}`)}
+        onReload={() => window.location.reload()}
+        onBrowse={() => router.push("/explore-services")}
+      />
     </div>
   );
 }

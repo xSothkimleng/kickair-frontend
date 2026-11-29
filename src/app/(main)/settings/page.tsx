@@ -12,13 +12,13 @@ import {
   Upload,
 } from "lucide-react";
 import { css, cva } from "styled-system/css";
-import { Alert, Avatar, Spinner, alert, toast } from "@/components/ds";
+import { Alert, Avatar, RadioGroup, Spinner, alert, toast } from "@/components/ds";
 import { BareModal } from "@/components/ds/BareModal";
 import { useAuth } from "@/components/context/AuthContext";
 import { api } from "@/lib/api";
 import { toE164Kh } from "@/lib/phone";
 import { useRouter } from "next/navigation";
-import { TextInput, PasswordInput, PhoneInput, OtpInput } from "@/components/ui/inputs";
+import { TextInput, TextArea, PasswordInput, PhoneInput, OtpInput } from "@/components/ui/inputs";
 import { TelegramLinkSteps } from "@/components/auth/TelegramLinkSteps";
 
 // ─── Style tokens ──────────────────────────────────────────────────────────────
@@ -161,6 +161,11 @@ const btn = cva({
         backgroundColor: "#DC2626",
         color: "#FFFFFF",
         _hover: { backgroundColor: "#B91C1C", boxShadow: "none" },
+        _disabled: {
+          backgroundColor: "rgba(220, 38, 38, 0.35)",
+          cursor: "not-allowed",
+          _hover: { backgroundColor: "rgba(220, 38, 38, 0.35)" },
+        },
       },
     },
     grow: { true: { flex: 1 } },
@@ -458,6 +463,40 @@ const dialogActionsTight = css({
 });
 // The old stack spacing: the margin lands on every child but <p>, where globals.css kills it.
 const dialogStack = css({ "& > * + *": { mt: "12px" } });
+const deactivateHead = css({ display: "flex", alignItems: "flex-start", gap: "14px" });
+const deactivateIcon = css({
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  w: "40px",
+  h: "40px",
+  borderRadius: "pill",
+  bg: "#FEF2F2",
+  color: "#DC2626",
+});
+const deactivateSection = css({ mt: "20px", display: "flex", flexDirection: "column", gap: "10px" });
+const deactivateLabel = css({ textStyle: "ui", fontWeight: 600, color: "heading" });
+const deactivateOptions = css({ display: "flex", flexDirection: "column", gap: "8px" });
+const deactivateOption = css({
+  border: "1px solid",
+  borderColor: "border",
+  borderRadius: "10px",
+  px: "14px",
+  py: "11px",
+  transition: "border-color .12s, background-color .12s",
+  _hover: { borderColor: "borderStrong" },
+  "&[data-state=checked]": { borderColor: "heading", bg: "canvas" },
+});
+const deactivateDivider = css({ mt: "20px", pt: "20px", display: "flex", flexDirection: "column", gap: "10px", borderTopWidth: "1px", borderTopStyle: "solid", borderTopColor: "border" });
+const deactivateWordChip = css({
+  fontWeight: 700,
+  color: "#DC2626",
+  bg: "#FEF2F2",
+  borderRadius: "4px",
+  px: "5px",
+  py: "1px",
+});
 const dialogPhoneRow = css({ display: "flex", alignItems: "flex-start", gap: "8px" });
 const otpHint = css({ textStyle: "ui", color: "ink2" });
 
@@ -515,8 +554,17 @@ type Session = {
   current: boolean;
 };
 
+/** Reasons offered when deactivating; "other" opens a text box and is saved as "Other: …". */
+const DEACTIVATE_REASONS = [
+  { value: "Taking a break", label: "Taking a break" },
+  { value: "Not getting enough work or clients", label: "Not getting enough work or clients" },
+  { value: "Couldn't find what I needed", label: "Couldn't find what I needed" },
+  { value: "Privacy concerns", label: "Privacy concerns" },
+  { value: "other", label: "Other" },
+];
+
 export default function SettingsPage() {
-  const { user, setUser, refreshUser } = useAuth();
+  const { user, setUser } = useAuth();
   const router = useRouter();
   const avatarInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -525,10 +573,18 @@ export default function SettingsPage() {
   const [email, setEmail] = React.useState(user?.email ?? "");
   const [savingProfile, setSavingProfile] = React.useState(false);
   const [addingEmail, setAddingEmail] = React.useState(false);
+  const [addEmailError, setAddEmailError] = React.useState<string | null>(null);
   const [profileMsg, setProfileMsg] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Avatar
-  const [avatarUploading, setAvatarUploading] = React.useState(false);
+  // Avatar — a photo picked or removed here is only a preview until Save changes.
+  const [pendingAvatar, setPendingAvatar] = React.useState<{ file: File; url: string } | null>(null);
+  const [pendingAvatarRemove, setPendingAvatarRemove] = React.useState(false);
+  const photoChanged = pendingAvatar !== null || pendingAvatarRemove;
+  const [savingAvatar, setSavingAvatar] = React.useState(false);
+  const [avatarError, setAvatarError] = React.useState<string | null>(null);
+  React.useEffect(() => () => {
+    if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.url);
+  }, [pendingAvatar]);
 
   // Phone
   const phone = user?.telephone ?? "";
@@ -560,12 +616,28 @@ export default function SettingsPage() {
   const [deactivateOpen, setDeactivateOpen] = React.useState(false);
   const [deactivating, setDeactivating] = React.useState(false);
   const [deactivateError, setDeactivateError] = React.useState("");
+  const [deactivateReason, setDeactivateReason] = React.useState("");
+  const [deactivateOther, setDeactivateOther] = React.useState("");
+  const [deactivateWord, setDeactivateWord] = React.useState("");
+  const deactivateReasonText = deactivateReason === "other"
+    ? (deactivateOther.trim() ? `Other: ${deactivateOther.trim()}` : "")
+    : deactivateReason;
+  const canDeactivate = deactivateReasonText !== "" && deactivateWord.trim().toUpperCase() === "DEACTIVATE";
+
+  const closeDeactivate = () => {
+    setDeactivateOpen(false);
+    setDeactivateError("");
+    setDeactivateReason("");
+    setDeactivateOther("");
+    setDeactivateWord("");
+  };
 
   const handleDeactivate = async () => {
+    if (!canDeactivate) return;
     setDeactivating(true);
     setDeactivateError("");
     try {
-      await api.deactivateAccount();
+      await api.deactivateAccount(deactivateReasonText);
       setUser(null);
       toast.success({ title: "Account deactivated", description: "Sign in within 30 days to bring it back." });
       router.push("/");
@@ -594,8 +666,11 @@ export default function SettingsPage() {
   // Phone-only accounts (signed up with a phone, no email) can add an email here as a
   // second contact. Accounts that already have an email edit it via updateProfile instead.
   const hasEmail = !!user?.email;
+  // Accounts created with Google have no password of their own until they create one here.
+  const creatingPassword = user?.has_password === false;
   const emailVerified = !!user?.email_verified_at;
   const emailChanged = email !== (user?.email ?? "");
+  const nameChanged = name.trim() !== (user?.name ?? "");
 
   const kycStatus: KycStatus = (() => {
     if (user?.is_verified_id) return "verified";
@@ -648,27 +723,39 @@ export default function SettingsPage() {
     }
   };
 
-  const handleAvatarUpload = async (file: File) => {
-    setAvatarUploading(true);
-    try {
-      await api.uploadProfileImage(file);
-      await refreshUser();
-    } catch {
-      // silently fail — user will see no change
-    } finally {
-      setAvatarUploading(false);
-    }
+  const handleAvatarPick = (file: File) => {
+    setPendingAvatar({ file, url: URL.createObjectURL(file) });
+    setPendingAvatarRemove(false);
+    setAvatarError(null);
   };
 
-  const handleAvatarRemove = async () => {
-    setAvatarUploading(true);
+  const handleAvatarRemove = () => {
+    setPendingAvatar(null);
+    setPendingAvatarRemove(true);
+    setAvatarError(null);
+  };
+
+  const handleAvatarUndo = () => {
+    setPendingAvatar(null);
+    setPendingAvatarRemove(false);
+    setAvatarError(null);
+  };
+
+  const handleSaveAvatar = async () => {
+    setSavingAvatar(true);
+    setAvatarError(null);
     try {
-      await api.deleteProfileImage();
-      await refreshUser();
-    } catch {
-      // silently fail
+      if (pendingAvatar) {
+        setUser(await api.uploadProfileImage(pendingAvatar.file));
+        setPendingAvatar(null);
+      } else if (pendingAvatarRemove) {
+        setUser(await api.deleteProfileImage());
+        setPendingAvatarRemove(false);
+      }
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : "Could not save your photo. Please try again.");
     } finally {
-      setAvatarUploading(false);
+      setSavingAvatar(false);
     }
   };
 
@@ -696,19 +783,19 @@ export default function SettingsPage() {
     }
   };
 
+  // An error belongs under the email box. On success the box goes away (the account now
+  // has an email), so the confirmation shows in the section's message instead.
   const handleAddEmail = async () => {
     if (!email.trim()) return;
     setAddingEmail(true);
     setProfileMsg(null);
+    setAddEmailError(null);
     try {
       const updatedUser = await api.addEmail(email.trim());
       setUser(updatedUser);
       setProfileMsg({ type: "success", text: "Email added. Check your inbox to verify it." });
     } catch (err) {
-      setProfileMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "Failed to add email.",
-      });
+      setAddEmailError(err instanceof Error ? err.message : "Failed to add email.");
     } finally {
       setAddingEmail(false);
     }
@@ -717,21 +804,28 @@ export default function SettingsPage() {
   const handleChangePassword = async () => {
     setPasswordMsg(null);
     const errs: typeof pwErrors = {};
-    if (!currentPassword) errs.current = "Current password is required";
+    if (!creatingPassword && !currentPassword) errs.current = "Current password is required";
     if (!newPassword) errs.new = "New password is required";
     else if (newPassword.length < 8) errs.new = "Password must be at least 8 characters";
+    else if (!creatingPassword && newPassword === currentPassword) errs.new = "Choose a password that is different from your current one.";
     if (!confirmPassword) errs.confirm = "Please confirm your new password";
     else if (newPassword && newPassword !== confirmPassword) errs.confirm = "Passwords do not match";
     setPwErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setSavingPassword(true);
     try {
-      await api.changePassword({
-        current_password: currentPassword,
+      const { user: updatedUser } = await api.changePassword({
+        ...(creatingPassword ? {} : { current_password: currentPassword }),
         password: newPassword,
         password_confirmation: confirmPassword,
       });
-      setPasswordMsg({ type: "success", text: "Password changed successfully." });
+      setUser(updatedUser);
+      setPasswordMsg({
+        type: "success",
+        text: creatingPassword
+          ? "Password created. You can now also sign in with your email and this password."
+          : "Password changed successfully.",
+      });
       setPwErrors({});
       setCurrentPassword("");
       setNewPassword("");
@@ -817,8 +911,13 @@ export default function SettingsPage() {
         <Section title="Profile photo" description="This is how clients will see you across Kickair.">
           <div className={photoRow}>
             <div className={avatarWrap}>
-              <Avatar name={user.name} src={user.avatar_url ?? undefined} px={80} style={avatarStyle} />
-              {avatarUploading && (
+              <Avatar
+                name={user.name}
+                src={pendingAvatar?.url ?? (pendingAvatarRemove ? undefined : user.avatar_url ?? undefined)}
+                px={80}
+                style={avatarStyle}
+              />
+              {savingAvatar && (
                 <div className={avatarBusy}>
                   <Spinner size={24} className={spinnerWhite} />
                 </div>
@@ -833,31 +932,61 @@ export default function SettingsPage() {
                   className={hiddenInput}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) handleAvatarUpload(file);
+                    if (file) handleAvatarPick(file);
                     e.target.value = "";
                   }}
                 />
                 <button
                   type="button"
-                  disabled={avatarUploading}
+                  disabled={savingAvatar}
                   onClick={() => avatarInputRef.current?.click()}
                   className={btn({ tone: "secondary" })}
                 >
                   <Upload size={18} className={btnStartIcon} />
                   Upload photo
                 </button>
-                {user.avatar_url && (
+                {photoChanged ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={savingAvatar}
+                      onClick={handleSaveAvatar}
+                      className={btn({ tone: "primary" })}
+                    >
+                      {savingAvatar ? <Spinner size={16} className={spinnerWhite} /> : "Save photo"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingAvatar}
+                      onClick={handleAvatarUndo}
+                      className={btn({ tone: "ghost" })}
+                    >
+                      Undo
+                    </button>
+                  </>
+                ) : user.avatar_url ? (
                   <button
                     type="button"
-                    disabled={avatarUploading}
+                    disabled={savingAvatar}
                     onClick={handleAvatarRemove}
                     className={btn({ tone: "ghost" })}
                   >
                     Remove
                   </button>
-                )}
+                ) : null}
               </div>
-              <p className={photoHint}>JPG or PNG, max 5&nbsp;MB.</p>
+              <p className={photoHint}>
+                {pendingAvatar
+                  ? "Press Save photo to keep this photo."
+                  : pendingAvatarRemove
+                    ? "Press Save photo to remove your photo."
+                    : <>JPG or PNG, max 5&nbsp;MB.</>}
+              </p>
+              {avatarError && (
+                <Alert tone="error" className={alertSpaced}>
+                  {avatarError}
+                </Alert>
+              )}
             </div>
           </div>
         </Section>
@@ -898,16 +1027,18 @@ export default function SettingsPage() {
             </Alert>
           )}
 
-          <div className={actionsRight}>
-            <button
-              type="button"
-              disabled={savingProfile}
-              onClick={handleSaveProfile}
-              className={btn({ tone: "primary" })}
-            >
-              {savingProfile ? <Spinner size={16} className={spinnerWhite} /> : "Save changes"}
-            </button>
-          </div>
+          {(nameChanged || (hasEmail && emailChanged) || savingProfile) && (
+            <div className={actionsRight}>
+              <button
+                type="button"
+                disabled={savingProfile || !name.trim()}
+                onClick={handleSaveProfile}
+                className={btn({ tone: "primary" })}
+              >
+                {savingProfile ? <Spinner size={16} className={spinnerWhite} /> : "Save changes"}
+              </button>
+            </div>
+          )}
 
           {/* Add email — phone-only accounts add their email here as a second contact */}
           {!hasEmail && (
@@ -926,9 +1057,10 @@ export default function SettingsPage() {
                     type="email"
                     placeholder="you@example.com"
                     value={email}
-                    onChange={setEmail}
+                    onChange={(v) => { setEmail(v); setAddEmailError(null); }}
                     autoComplete="email"
                     disabled={addingEmail}
+                    error={addEmailError ?? undefined}
                   />
                 </div>
                 <button
@@ -1085,19 +1217,23 @@ export default function SettingsPage() {
 
         {/* 4. Password */}
         <Section
-          title="Password"
-          description="Use at least 8 characters with a mix of letters, numbers, and symbols."
+          title={creatingPassword ? "Create a password" : "Password"}
+          description={creatingPassword
+            ? "You signed up with Google, so your account has no password yet. Create one to also sign in with your email and password. Use at least 8 characters."
+            : "Use at least 8 characters with a mix of letters, numbers, and symbols."}
         >
           <div className={fieldStack}>
-            <PasswordInput
-              label="Current password"
-              placeholder="Enter current password"
-              autoComplete="new-password"
-              value={currentPassword}
-              onChange={(v) => { setCurrentPassword(v); setPwErrors(p => ({ ...p, current: undefined })); }}
-              required
-              error={pwErrors.current}
-            />
+            {!creatingPassword && (
+              <PasswordInput
+                label="Current password"
+                placeholder="Enter current password"
+                autoComplete="new-password"
+                value={currentPassword}
+                onChange={(v) => { setCurrentPassword(v); setPwErrors(p => ({ ...p, current: undefined })); }}
+                required
+                error={pwErrors.current}
+              />
+            )}
             <PasswordInput
               label="New password"
               placeholder="Enter new password (8+ characters)"
@@ -1131,7 +1267,7 @@ export default function SettingsPage() {
               onClick={handleChangePassword}
               className={btn({ tone: "primary" })}
             >
-              {savingPassword ? <Spinner size={16} className={spinnerWhite} /> : "Update password"}
+              {savingPassword ? <Spinner size={16} className={spinnerWhite} /> : creatingPassword ? "Create password" : "Update password"}
             </button>
           </div>
         </Section>
@@ -1238,16 +1374,61 @@ export default function SettingsPage() {
       {/* Deactivate confirmation dialog */}
       <BareModal
         open={deactivateOpen}
-        onOpenChange={(open) => { if (!open && !deactivating) { setDeactivateOpen(false); setDeactivateError(""); } }}
-        maxW="436px"
+        onOpenChange={(open) => { if (!open && !deactivating) closeDeactivate(); }}
+        maxW="480px"
         className={dialogPaper}
       >
         <div className={dialogContent}>
-          <p className={dialogTitle}>Deactivate your account?</p>
-          <p className={dialogDesc}>
-            Your profile will be hidden from clients and you&apos;ll be signed out everywhere. You
-            can reactivate within 30 days by signing back in.
-          </p>
+          <div className={deactivateHead}>
+            <span className={deactivateIcon} aria-hidden>
+              <AlertTriangle size={20} />
+            </span>
+            <div>
+              <p className={dialogTitle}>Deactivate your account?</p>
+              <p className={dialogDesc}>
+                Your profile will be hidden from clients and you&apos;ll be signed out everywhere. You
+                can reactivate within 30 days by signing back in.
+              </p>
+            </div>
+          </div>
+
+          <div className={deactivateSection}>
+            <p className={deactivateLabel}>Why are you leaving?</p>
+            <RadioGroup
+              ariaLabel="Why are you leaving?"
+              value={deactivateReason}
+              onChange={setDeactivateReason}
+              disabled={deactivating}
+              options={DEACTIVATE_REASONS}
+              className={deactivateOptions}
+              itemClassName={deactivateOption}
+            />
+            {deactivateReason === "other" && (
+              <div>
+                <TextArea
+                  value={deactivateOther}
+                  onChange={setDeactivateOther}
+                  placeholder="Tell us a little more"
+                  maxLength={400}
+                  minRows={2}
+                  disabled={deactivating}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className={deactivateDivider}>
+            <p className={deactivateLabel}>
+              To confirm, type <span className={deactivateWordChip}>DEACTIVATE</span> below
+            </p>
+            <TextInput
+              value={deactivateWord}
+              onChange={setDeactivateWord}
+              placeholder="DEACTIVATE"
+              disabled={deactivating}
+              autoComplete="off"
+            />
+          </div>
           {deactivateError && (
             <div className={css({ mt: "12px" })}>
               <Alert tone="error">{deactivateError}</Alert>
@@ -1258,12 +1439,12 @@ export default function SettingsPage() {
           <button
             type="button"
             disabled={deactivating}
-            onClick={() => { setDeactivateOpen(false); setDeactivateError(""); }}
+            onClick={closeDeactivate}
             className={btn({ tone: "ghost" })}
           >
             Cancel
           </button>
-          <button type="button" disabled={deactivating} onClick={handleDeactivate} className={btn({ tone: "dangerSolid" })}>
+          <button type="button" disabled={deactivating || !canDeactivate} onClick={handleDeactivate} className={btn({ tone: "dangerSolid" })}>
             {deactivating ? "Deactivating…" : "Deactivate"}
           </button>
         </div>

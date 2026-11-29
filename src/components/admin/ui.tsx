@@ -417,9 +417,11 @@ const drawerCss = css({
   boxShadow: "var(--td-shadow-lg)", zIndex: 61, display: "flex", flexDirection: "column", overflow: "hidden", animation: "tdSlide .2s cubic-bezier(.2,.8,.2,1)",
 });
 const modalPos = css({ position: "fixed", inset: 0, zIndex: 61, display: "grid", placeItems: "center", p: "24px", pointerEvents: "none" });
+/** A modal opened from inside a drawer sits above it, so the drawer dims too. */
+const overDrawer = css({ zIndex: "70 !important" });
 const modalCss = cva({
   base: { bg: "var(--td-surface)", borderRadius: "16px", boxShadow: "var(--td-shadow-lg)", w: "100%", pointerEvents: "auto", animation: "tdPop .18s cubic-bezier(.2,.8,.2,1)", display: "flex", flexDirection: "column", maxH: "calc(100vh - 48px)", overflow: "hidden" },
-  variants: { size: { sm: { maxW: "420px" }, md: { maxW: "520px" }, lg: { maxW: "680px" } } },
+  variants: { size: { sm: { maxW: "420px" }, md: { maxW: "520px" }, lg: { maxW: "680px" }, xl: { maxW: "980px" } } },
   defaultVariants: { size: "md" },
 });
 export const overlayHead = css({ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", px: "22px", pt: "20px", pb: "14px" });
@@ -456,13 +458,13 @@ export function Drawer({ open, onClose, title, subtitle, children, footer }: { o
   );
 }
 
-export function Modal({ open, onClose, title, description, size, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; size?: "sm" | "md" | "lg"; children?: ReactNode; footer?: ReactNode }) {
+export function Modal({ open, onClose, title, description, size, children, footer, overDrawer: aboveDrawer }: { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; size?: "sm" | "md" | "lg" | "xl"; children?: ReactNode; footer?: ReactNode; overDrawer?: boolean }) {
   useEscape(open, onClose);
   if (!open) return null;
   return (
     <>
-      <div className={backdrop} onClick={onClose} />
-      <div className={modalPos}>
+      <div className={cx(backdrop, aboveDrawer && overDrawer)} onClick={onClose} />
+      <div className={cx(modalPos, aboveDrawer && overDrawer)}>
         <div className={cx(tdVars, modalCss({ size }))} role="dialog" aria-modal="true">
           <div className={overlayHead}>
             <div className={stack({ gap: 1 })}>

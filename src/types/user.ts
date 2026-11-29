@@ -163,6 +163,8 @@ export interface User {
   is_verified_id: boolean;
   kyc_status?: KycStatus | null;
   email_verified_at: string | null;
+  /** Only on your own account. False when it was created with Google and no password has been set yet. */
+  has_password?: boolean;
   created_at?: string;
   is_freelancer: boolean;
   is_client: boolean;

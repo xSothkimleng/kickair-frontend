@@ -38,6 +38,11 @@ export interface UsePaymentProcessingOptions {
   /** Balance to show on a top-up success screen. */
   getNewBalance?: () => number | undefined;
   reference?: { success?: string; failure?: string };
+  /**
+   * Return true for an error the page explains itself (e.g. the service changed during
+   * checkout): the payment overlay closes instead of showing a generic failure.
+   */
+  onBlocked?: (error: unknown) => boolean;
 }
 
 /**
@@ -55,6 +60,10 @@ export function usePaymentProcessing(opts: UsePaymentProcessingOptions) {
       await Promise.all([opts.perform(), delay(1100)]);
       setState(s => (s ? { ...s, stage: "success" } : s));
     } catch (e) {
+      if (opts.onBlocked?.(e)) {
+        setState(null);
+        return;
+      }
       const reason = e instanceof Error && e.message ? e.message : "Payment could not be completed";
       setState(s => (s ? { ...s, stage: "failure", reason } : s));
     }

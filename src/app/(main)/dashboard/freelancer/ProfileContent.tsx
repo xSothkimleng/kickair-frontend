@@ -309,8 +309,12 @@ export default function ProfileContent() {
   const [loadingReferenceData, setLoadingReferenceData] = useState(true);
 
   const [saving, setSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  // A photo picked here is only a preview until Save changes.
+  const [pendingAvatar, setPendingAvatar] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => () => {
+    if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.url);
+  }, [pendingAvatar]);
 
   const [educationDialog, setEducationDialog] = useState<{ open: boolean; editIndex: number | null; data: Education }>({ open: false, editIndex: null, data: { facility: "", studies: "" } });
   const [certificateDialog, setCertificateDialog] = useState<{ open: boolean; editIndex: number | null; data: Certificate }>({ open: false, editIndex: null, data: { title: "", source: "" } });
@@ -389,6 +393,10 @@ export default function ProfileContent() {
     if (!user?.freelancer_profile) return;
     setSaving(true);
     try {
+      if (pendingAvatar) {
+        await api.uploadProfileImage(pendingAvatar.file);
+        setPendingAvatar(null);
+      }
       const requestData: FreelancerProfileRequest = {
         tagline: formData.tagline || undefined,
         about: formData.about || undefined,
@@ -399,7 +407,7 @@ export default function ProfileContent() {
         languages: selectedLanguages.length > 0 ? selectedLanguages.map(lang => ({ language_id: lang.language_id, proficiency: lang.proficiency })) : undefined,
       };
       await api.updateFreelancerProfile(user.freelancer_profile.id, requestData);
-      await refreshUser();
+      await Promise.all([refreshUser(), refetchDashboard()]);
       setHasUnsavedChanges(false);
       toast.success("Profile updated successfully!");
     } catch (error) {
@@ -422,18 +430,9 @@ export default function ProfileContent() {
       toast.error("File size must be less than 5MB.");
       return;
     }
-    setUploadingImage(true);
-    try {
-      await api.uploadProfileImage(file);
-      await Promise.all([refreshUser(), refetchDashboard()]);
-      toast.success("Profile picture updated!");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to upload image";
-      toast.error(message);
-    } finally {
-      setUploadingImage(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+    setPendingAvatar({ file, url: URL.createObjectURL(file) });
+    setHasUnsavedChanges(true);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   // Education handlers
@@ -622,7 +621,7 @@ export default function ProfileContent() {
   }
 
   const profile = user.freelancer_profile;
-  const avatarUrl = dashboardData?.profile.avatarUrl ?? user.avatar_url ?? undefined;
+  const avatarUrl = pendingAvatar?.url ?? dashboardData?.profile.avatarUrl ?? user.avatar_url ?? undefined;
   const ratingNum = dashboardData?.profile.rating ? parseFloat(dashboardData.profile.rating) : 0;
   const reviewCount = dashboardData?.profile.totalReviews ?? profile?.rating_count ?? 0;
   const orders = profile?.completed_orders_count ?? 0;
@@ -697,7 +696,7 @@ export default function ProfileContent() {
         <div className={identityRow}>
           <div className={avatarWrap}>
             <ProfileAvatar name={user.name} src={avatarUrl} size={84} editable onEdit={() => fileInputRef.current?.click()} />
-            {uploadingImage && (
+            {saving && pendingAvatar && (
               <div className={uploadingOverlay}>
                 <Spinner size={22} style={{ color: "white" }} />
               </div>
