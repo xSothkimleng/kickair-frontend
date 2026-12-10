@@ -11,6 +11,12 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
+/** A job order's job post and hired proposal, for the order record (10.6c). */
+export interface JobOrigin {
+  job: { id: number; title: string; description: string | null; budget_min: string | number | null; budget_max: string | number | null; deadline: string | null; created_at: string };
+  proposal: { id: number; price: string | number; timeline_days: number | null; cover_letter: string | null; created_at: string };
+}
+
 export interface EvidenceFile {
   url: string;
   file_name: string;
@@ -73,9 +79,12 @@ export interface AdminDispute {
     price: string;
     title: string;
     conversation_id: number | null;
+    /** The buyer's optional checkout note. */
+    client_note?: string | null;
     created_at?: string;
     delivery_history?: Array<{ note: string | null; attachments: Array<{ url: string; file_name: string; file_type: string }>; submitted_at: string }>;
     revision_history?: Array<{ note: string | null; requested_at: string }>;
+    job_origin?: JobOrigin | null;
     /** Present for orders born from an accepted custom offer: the client's request + the accepted offer terms. */
     custom_order?: {
       id: number;
@@ -245,6 +254,8 @@ export interface Order {
   price: string | null;              // locked at creation time
   status: OrderStatus;
   delivery_note: string | null;
+  /** The buyer's optional "Note for the freelancer" from checkout. */
+  client_note?: string | null;
   delivery_attachments: Array<{ url: string; file_name: string; file_type: string }>;
   delivery_history?: Array<{ note: string | null; attachments: Array<{ url: string; file_name: string; file_type: string }>; submitted_at: string }>;
   revision_history?: Array<{ note: string | null; requested_at: string }>;
@@ -259,6 +270,8 @@ export interface Order {
   late_at?: string | null;
   /** The freelancer's open request for more time. */
   extension_request?: { until: string; reason: string | null; requested_at: string | null } | null;
+  /** Job orders: the job post and the hired proposal. */
+  job_origin?: JobOrigin | null;
   /** Completed orders: last moment to review before the freelancer gets 5 stars automatically. */
   review_due_at?: string | null;
   /** Set only while the client's review is awaited: when the delivery is approved automatically. */
@@ -273,6 +286,13 @@ export interface Order {
   service?: OrderService;            // present for service-based orders
   freelancer?: OrderFreelancerProfile;
   conversation_id?: number | null;
+  /** The other party's suspension or ban while the order is open (13.3); only on the order page. */
+  counterpart_restriction?: {
+    role: "client" | "freelancer";
+    kind: "suspended" | "banned";
+    stage: "finishing" | "locked";
+    ends_at: string | null;
+  } | null;
 }
 
 export interface MyOrdersResponse {

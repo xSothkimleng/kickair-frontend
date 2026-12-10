@@ -96,6 +96,9 @@ export const txnLabel: Record<string, { tone: Tone; label: string }> = {
   dispute_release: { tone: "purple", label: "Dispute release" },
   dispute_refund: { tone: "purple", label: "Dispute refund" },
   withdrawal: { tone: "amber", label: "Payout" },
+  withdrawal_paid: { tone: "green", label: "Payout paid" },
+  withdrawal_returned: { tone: "purple", label: "Payout returned" },
+  earning_cancelled: { tone: "neutral", label: "Earning cancelled" },
 };
 export function txnMeta(type: string): { tone: Tone; label: string } {
   return txnLabel[type] ?? { tone: "neutral", label: type.replace(/_/g, " ") };

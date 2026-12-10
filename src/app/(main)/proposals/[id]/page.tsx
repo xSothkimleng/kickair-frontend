@@ -19,7 +19,6 @@ import Link from "next/link";
 import { useAuth } from "@/components/context/AuthContext";
 import { api } from "@/lib/api";
 import { Proposal } from "@/types/job";
-import { Order } from "@/types/order";
 import RichTextDisplay from "@/components/ui/RichTextDisplay";
 import ProposalForm from "@/components/jobs/ProposalForm";
 import { formatUsd, jobBudget } from "@/lib/format";
@@ -90,13 +89,6 @@ const updatedChip = css({ display: "inline-flex", alignItems: "center", h: "20px
 const divider = css({ h: "1px", bg: "rgba(0,0,0,0.12)", mb: "24px" });
 const coverLabel = css({ textStyle: "ui", fontWeight: 600, color: "ink2" });
 const alertRounded = css({ borderRadius: "8px" });
-const alertActionBtn = css({
-  display: "inline-flex", alignItems: "center", justifyContent: "center",
-  boxSizing: "border-box", m: 0, p: "4px 5px", minW: "64px", border: "none", borderRadius: "4px",
-  bg: "transparent", color: "inherit", textStyle: "meta", fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap", transition: "background-color .25s",
-  _hover: { bg: "rgba(0,0,0,0.06)" },
-  _focusVisible: { outline: "none", boxShadow: "focusRing" },
-});
 const actionRow = css({ display: "flex", gap: "16px" });
 const actionBtn = css({
   display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px",
@@ -137,7 +129,6 @@ export default function ProposalDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     if (!proposalId) return;
@@ -167,19 +158,10 @@ export default function ProposalDetailPage() {
   const isProposalOwner = isFreelancer && proposal?.freelancer_profile_id === user?.freelancer_profile?.id;
   const isJobOwner = isClient && proposal?.job_post?.client_profile?.id === user?.client_profile?.id;
 
-  const handleApprove = async () => {
-    if (!proposal) return;
-    setActionLoading(true);
-    setActionError(null);
-    try {
-      const order = await api.approveProposal(proposal.id);
-      setCreatedOrder(order);
-      setProposal(prev => prev ? { ...prev, status: "accepted" } : prev);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to approve proposal.");
-    } finally {
-      setActionLoading(false);
-    }
+  // One checkout for everything (10.6b): hiring pays on the shared checkout page, where a
+  // client who is short can top up or pay by bank.
+  const handleApprove = () => {
+    if (proposal) router.push(`/checkout/proposal/${proposal.id}`);
   };
 
   const handleReject = async () => {
@@ -312,19 +294,6 @@ export default function ProposalDetailPage() {
             </div>
 
             {/* Order success banner */}
-            {createdOrder && (
-              <Alert
-                tone="success"
-                className={alertRounded}
-                action={
-                  <button type="button" onClick={() => router.push(`/dashboard/client`)} className={alertActionBtn}>
-                    View Orders
-                  </button>
-                }>
-                Proposal approved! Order #{createdOrder.id} has been created and the escrow is set up.
-              </Alert>
-            )}
-
             {actionError && (
               <Alert tone="error" className={alertRounded} onClose={() => setActionError(null)}>
                 {actionError}
@@ -342,7 +311,7 @@ export default function ProposalDetailPage() {
             )}
 
             {/* Client actions */}
-            {isJobOwner && proposal.status === "pending" && !createdOrder && (
+            {isJobOwner && proposal.status === "pending" && (
               <div className={actionRow}>
                 <button
                   type="button"

@@ -36,6 +36,9 @@ import {
   CreateDirectCustomOfferRequest,
 } from "@/types/customOrder";
 
+/** Fired on window when a request shows the signed-in account changed state (see request()). */
+export const ACCOUNT_CHANGED_EVENT = "kickair:account-changed";
+
 export class EmailUnverifiedError extends Error {
   constructor() {
     super("Your email address is not verified.");
@@ -102,10 +105,12 @@ export interface FreelancerFilterOptions {
   expertises: string[];
 }
 
-/** What a sign-in returns. `reactivated` is true when it brought a deactivated account back. */
+/**
+ * What a sign-in returns. A switched-off account (deactivated, or waiting to be deleted)
+ * still signs in: its `deactivated_at` is set and the site shows the account wall.
+ */
 export interface SignInResult {
   user: User;
-  reactivated: boolean;
 }
 
 const TOKEN_KEY = "auth_token";
@@ -183,6 +188,12 @@ class ApiClient {
       if (response.status === 403 && error.message === "Your email address is not verified.") {
         throw new EmailUnverifiedError();
       }
+      // The account changed under an open tab (suspended, banned, locked out, signed out
+      // elsewhere): tell the sign-in provider to re-read it, so the right wall shows (13.3).
+      if ((response.status === 403 && (error.code === "account_restricted" || error.code === "account_dormant")) || (response.status === 401 && token)) {
+        if (response.status === 401) this.clearToken();
+        if (typeof window !== "undefined") window.dispatchEvent(new Event(ACCOUNT_CHANGED_EVENT));
+      }
       throw toUserFacingError(response.status, error);
     }
 
@@ -215,7 +226,7 @@ class ApiClient {
       body: JSON.stringify({ email, password }),
     });
     this.setToken(response.data.token);
-    return { user: response.data.user, reactivated: response.data.reactivated === true };
+    return { user: response.data.user };
   }
 
   async loginPhone(telephone: string, password: string): Promise<SignInResult> {
@@ -224,7 +235,7 @@ class ApiClient {
       body: JSON.stringify({ telephone, password }),
     });
     this.setToken(response.data.token);
-    return { user: response.data.user, reactivated: response.data.reactivated === true };
+    return { user: response.data.user };
   }
 
   async registerEmail(data: EmailRegisterData): Promise<User> {
@@ -254,7 +265,7 @@ class ApiClient {
       body: JSON.stringify({ access_token: accessToken, ...roles }),
     });
     this.setToken(response.data.token);
-    return { user: response.data.user, reactivated: response.data.reactivated === true };
+    return { user: response.data.user };
   }
 
   // Ask for a phone code. See PhoneOtpDelivery for what `delivered: false` means.
@@ -316,6 +327,19 @@ class ApiClient {
   async deactivateAccount(reason: string): Promise<void> {
     await this.post("/api/account/deactivate", { reason });
     this.clearToken();
+  }
+
+  /** Ask for the account to be deleted: switched off now, wiped after 30 days unless restored. */
+  async deleteAccount(reason: string): Promise<{ deletion_due_at: string }> {
+    const response = await this.post("/api/account/delete", { reason });
+    this.clearToken();
+    return response.data;
+  }
+
+  /** From the account wall: bring a deactivated (or deleting) account back. */
+  async reactivateAccount(): Promise<User> {
+    const response = await this.post("/api/account/reactivate", {});
+    return response.data;
   }
 
   async enableRole(role: "client" | "freelancer"): Promise<User> {
@@ -785,8 +809,8 @@ class ApiClient {
     return response.data;
   }
 
-  async approveProposal(proposalId: number): Promise<Order> {
-    const response = await this.post(`/api/proposals/${proposalId}/approve`, {});
+  async approveProposal(proposalId: number, clientNote?: string | null): Promise<Order> {
+    const response = await this.post(`/api/proposals/${proposalId}/approve`, clientNote ? { client_note: clientNote } : {});
     return response.data;
   }
 
@@ -814,9 +838,12 @@ class ApiClient {
   }
 
   /** Every transaction (with the same type filter as the list) as a CSV file that opens in Excel. */
-  async exportAdminTransactions(type?: string): Promise<{ blob: Blob; filename: string }> {
+  async exportAdminTransactions(type?: string, search?: string): Promise<{ blob: Blob; filename: string }> {
     const token = this.getToken();
-    const q = type ? `?type=${encodeURIComponent(type)}` : "";
+    const params = new URLSearchParams();
+    if (type) params.set("type", type);
+    if (search) params.set("search", search);
+    const q = params.size ? `?${params}` : "";
     const res = await fetch(`${API_URL}/api/admin/transactions/export${q}`, {
       headers: { Authorization: token ? `Bearer ${token}` : "", Accept: "text/csv" },
     });
@@ -829,11 +856,13 @@ class ApiClient {
     return { blob: await res.blob(), filename };
   }
 
-  async getAdminTransactions(page = 1, type?: string, status?: string, userId?: number): Promise<AdminTransactionsResponse> {
+  /** search: an order number (ORD-000040 or 40), a transaction number (TXN-000123) or a name / email. */
+  async getAdminTransactions(page = 1, type?: string, status?: string, userId?: number, search?: string): Promise<AdminTransactionsResponse> {
     const params = new URLSearchParams({ page: String(page) });
     if (type) params.set("type", type);
     if (status) params.set("status", status);
     if (userId) params.set("user", String(userId));
+    if (search) params.set("search", search);
     return this.get(`/api/admin/transactions?${params}`);
   }
 
@@ -1135,6 +1164,12 @@ class ApiClient {
     return this.get(`/api/conversations/${conversationId}/order-events`);
   }
 
+  /** The person, orders, custom-order negotiations and files around one chat. */
+  async getConversationContext(conversationId: number): Promise<import("@/types/message").ConversationContext> {
+    const res = await this.get(`/api/conversations/${conversationId}/context`);
+    return res.data;
+  }
+
   async getAdminUsers(params: {
     page?: number;
     search?: string;
@@ -1163,16 +1198,22 @@ class ApiClient {
   }
 
   // ── Admin user moderation ──────────────────────────────────────────────────
-  async suspendAdminUser(id: number, reason: string): Promise<AdminAccountStatus> {
-    const res = await this.post(`/api/admin/users/${id}/suspend`, { reason });
+  /** days: 1, 3, 7 or 30 from the lock-out, or null for "until lifted". blockNow skips finishing open orders (13.3). */
+  async suspendAdminUser(id: number, reason: string, days: number | null = null, blockNow = false): Promise<AdminAccountStatus> {
+    const res = await this.post(`/api/admin/users/${id}/suspend`, { reason, days, block_now: blockNow });
     return res.data;
   }
   async unsuspendAdminUser(id: number): Promise<AdminAccountStatus> {
     const res = await this.post(`/api/admin/users/${id}/unsuspend`, {});
     return res.data;
   }
-  async banAdminUser(id: number, reason: string): Promise<AdminAccountStatus> {
-    const res = await this.post(`/api/admin/users/${id}/ban`, { reason });
+  async banAdminUser(id: number, reason: string, blockNow = false): Promise<AdminAccountStatus> {
+    const res = await this.post(`/api/admin/users/${id}/ban`, { reason, block_now: blockNow });
+    return res.data;
+  }
+  /** "Block now": lock out someone who is still finishing their open orders. */
+  async lockAdminUser(id: number): Promise<AdminAccountStatus> {
+    const res = await this.post(`/api/admin/users/${id}/lock`, {});
     return res.data;
   }
   async unbanAdminUser(id: number): Promise<AdminAccountStatus> {
@@ -1230,8 +1271,10 @@ class ApiClient {
     return res.data;
   }
 
-  async deleteAdminCategory(id: number): Promise<void> {
-    await this.delete(`/api/admin/categories/${id}`);
+  /** Delete a category; one that still holds listings needs `moveTo`, a subcategory they move to first. */
+  async deleteAdminCategory(id: number, moveTo?: number): Promise<{ moved: { services: number; job_posts: number }; moved_to: AdminCategory | null }> {
+    const res = await this.delete(`/api/admin/categories/${id}${moveTo ? `?move_to=${moveTo}` : ""}`);
+    return res.data;
   }
 
   // ── Admin Skills ──────────────────────────────────────────────────────────
@@ -1282,8 +1325,8 @@ class ApiClient {
     return res.data;
   }
 
-  async acceptCustomOrder(id: number): Promise<CustomOrder> {
-    const res = await this.post(`/api/custom-orders/${id}/accept`, {});
+  async acceptCustomOrder(id: number, clientNote?: string | null): Promise<CustomOrder> {
+    const res = await this.post(`/api/custom-orders/${id}/accept`, clientNote ? { client_note: clientNote } : {});
     return res.data;
   }
 
@@ -1431,6 +1474,16 @@ export interface AdminAccountStatus {
   deactivated_at?: string | null;
   /** What the user picked or typed when deactivating. */
   deactivation_reason?: string | null;
+  /** The suspension or ban as it stands (13.3); null when neither. */
+  restriction?: {
+    kind: "suspended" | "banned";
+    reason: string | null;
+    stage: "finishing" | "locked";
+    days: number | null;
+    ends_at: string | null;
+  } | null;
+  /** Orders the person still has to finish, shown in the Suspend and Ban windows. */
+  open_orders?: { id: number; title: string | null; status: string; role: "client" | "freelancer" }[];
 }
 
 export interface AdminUserDetail {
@@ -1534,10 +1587,13 @@ export interface AdminOrder {
 
 export interface AdminOrderDetail extends AdminOrder {
   conversation_id: number | null;
+  /** The buyer's optional checkout note. */
+  client_note?: string | null;
   package: string | null;
   delivery_history: NonNullable<AdminDispute["order"]["delivery_history"]>;
   revision_history: NonNullable<AdminDispute["order"]["revision_history"]>;
   custom_order: AdminDispute["order"]["custom_order"] | null;
+  job_origin?: AdminDispute["order"]["job_origin"];
   disputes: { id: number; sequence: number; status: "open" | "resolved"; outcome: DisputeOutcome | null; opened_at: string; resolved_at: string | null }[];
   transactions: AdminTransaction[];
 }
@@ -1556,8 +1612,14 @@ export interface AdminActivityEntry {
 
 export interface AdminTransaction {
   id: number;
+  /** TXN-000123: the row's own number. */
+  reference?: string;
   wallet_id: number;
   order_id: number | null;
+  /** ORD-000040 when the row belongs to an order. */
+  order_reference?: string | null;
+  /** The row this one follows up ("for TXN-000122"), on rows written since 7.3. */
+  follows_reference?: string | null;
   type: string;
   amount: string;
   balance_after: string;

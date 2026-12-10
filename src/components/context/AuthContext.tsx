@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
-import { api, EmailUnverifiedError } from "@/lib/api";
+import { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from "react";
+import { usePathname } from "next/navigation";
+import { api, ACCOUNT_CHANGED_EVENT, EmailUnverifiedError } from "@/lib/api";
 import { User, EmailRegisterData, PhoneRegisterData } from "@/types/user";
 import EmailVerificationWall from "@/components/auth/EmailVerificationWall";
+import AccountWall from "@/components/auth/AccountWall";
+import RestrictionWall, { isFinishingPath, RestrictionBanner } from "@/components/auth/RestrictionWall";
 import { toast } from "@/components/ds";
 
 const PENDING_EMAIL_KEY = "pending_verification_email";
@@ -22,14 +25,12 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
   resendVerification: () => Promise<void>;
   enableRole: (role: "client" | "freelancer") => Promise<User>;
+  /** From the account wall: bring a deactivated (or deleting) account back. */
+  reactivateAccount: () => Promise<User>;
   setUser: (user: User | null) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-function welcomeBack(reactivated: boolean) {
-  if (reactivated) toast.success({ title: "Welcome back", description: "Your account is active again." });
-}
 
 function isEmailUnverified(user: User): boolean {
   return !!user.email && !user.email_verified_at;
@@ -64,6 +65,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // A request found the account changed (suspended, banned, locked out, signed out
+  // elsewhere): re-read it so the right wall shows. At most once every 10 seconds, so a
+  // page that keeps asking for something refused can't loop.
+  const lastAccountCheck = useRef(0);
+  useEffect(() => {
+    const onAccountChanged = () => {
+      if (Date.now() - lastAccountCheck.current < 10_000) return;
+      lastAccountCheck.current = Date.now();
+      refreshUser();
+    };
+    window.addEventListener(ACCOUNT_CHANGED_EVENT, onAccountChanged);
+    return () => window.removeEventListener(ACCOUNT_CHANGED_EVENT, onAccountChanged);
+  }, [refreshUser]);
+
+  const pathname = usePathname();
+
   useEffect(() => {
     api
       .getUser()
@@ -87,9 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginEmail = async (email: string, password: string): Promise<User> => {
-    const { user: loggedInUser, reactivated } = await api.loginEmail(email, password);
+    const { user: loggedInUser } = await api.loginEmail(email, password);
     setUser(loggedInUser);
-    welcomeBack(reactivated);
     if (isEmailUnverified(loggedInUser)) {
       setEmailVerificationPending(true);
       setPendingEmail(loggedInUser.email);
@@ -99,16 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const loginPhone = async (telephone: string, password: string): Promise<User> => {
-    const { user: loggedInUser, reactivated } = await api.loginPhone(telephone, password);
+    const { user: loggedInUser } = await api.loginPhone(telephone, password);
     setUser(loggedInUser);
-    welcomeBack(reactivated);
     return loggedInUser;
   };
 
   const googleAuth = async (accessToken: string, roles?: { is_client?: boolean; is_freelancer?: boolean }): Promise<User> => {
-    const { user: authedUser, reactivated } = await api.googleAuth(accessToken, roles);
+    const { user: authedUser } = await api.googleAuth(accessToken, roles);
     setUser(authedUser);
-    welcomeBack(reactivated);
     // Google emails arrive pre-verified — clear any lingering verification state.
     setEmailVerificationPending(false);
     setPendingEmail(null);
@@ -151,6 +165,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return updated;
   };
 
+  const reactivateAccount = async (): Promise<User> => {
+    const updated = await api.reactivateAccount();
+    setUser(updated);
+    toast.success({
+      title: "Welcome back",
+      description: updated.is_freelancer
+        ? "Your account is active again. Your services are in Drafts: publish them from My Services when you're ready."
+        : "Your account is active again.",
+    });
+    return updated;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -167,13 +193,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshUser,
         resendVerification,
         enableRole,
+        reactivateAccount,
         setUser,
       }}
     >
-      {!loading && emailVerificationPending && !user?.is_admin ? (
+      {/* Suspended or banned (13.3): the wall, except on the order and chat pages they may still finish. */}
+      {!loading && user?.restriction && !user.is_admin && !(user.restriction.stage === "finishing" && isFinishingPath(pathname)) ? (
+        <RestrictionWall user={{ ...user, restriction: user.restriction }} onRefresh={refreshUser} onLogout={logout} />
+      ) : /* A switched-off account (deactivated / waiting to be deleted) signs in to this wall only. */
+      !loading && user?.deactivated_at && !user.is_admin ? (
+        <AccountWall user={user} onReactivate={reactivateAccount} onLogout={logout} />
+      ) : !loading && emailVerificationPending && !user?.is_admin ? (
         <EmailVerificationWall email={pendingEmail} onResend={resendVerification} onLogout={logout} />
       ) : (
-        children
+        <>
+          {!loading && user?.restriction && !user.is_admin && <RestrictionBanner kind={user.restriction.kind} />}
+          {children}
+        </>
       )}
     </AuthContext.Provider>
   );

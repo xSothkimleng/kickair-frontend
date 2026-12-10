@@ -1,5 +1,6 @@
 "use client";
 
+import RequestOnTable from "@/components/customOrders/RequestOnTable";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowRight, Check, ChevronLeft } from "lucide-react";
@@ -101,16 +102,13 @@ export default function CustomOrderDetailPage() {
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [payOnLoad, setPayOnLoad] = useState(false);
-
   // "Make an offer" in the orders list deep-links straight into the composer; the client's
-  // offer card links here with ?action=pay (Accept) or ?action=counter (Counter-offer).
+  // offer card links here with ?action=counter (Counter-offer; Accept goes to the checkout).
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("compose") === "1") setComposing(true);
     const action = q.get("action");
     if (action === "counter") setCountering(true);
-    if (action === "pay") setPayOnLoad(true);
     if (action) {
       q.delete("action");
       const rest = q.toString();
@@ -242,6 +240,14 @@ export default function CustomOrderDetailPage() {
               </div>
             </div>
           )}
+
+          {/* From the first request: the money on the table and the record (9.1a). */}
+          {!composing && (
+            <>
+              <div className={recordGap}><RequestOnTable order={order} viewer="freelancer" /></div>
+              <div className={recordGap}><NegotiationRecord order={order} viewer="freelancer" /></div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -263,7 +269,7 @@ export default function CustomOrderDetailPage() {
           ) : (
             <>
               <Header order={order} />
-              <ReviewOffer order={order} onChanged={() => refetch()} onCounter={() => setCountering(true)} openPayOnLoad={payOnLoad} />
+              <ReviewOffer order={order} onChanged={() => refetch()} onCounter={() => setCountering(true)} />
             </>
           )}
           <div className={recordGap}><NegotiationRecord order={order} viewer="client" /></div>
@@ -326,9 +332,9 @@ export default function CustomOrderDetailPage() {
             {STATUS_TEXT[order.status] ?? "This custom order is no longer active."}
           </p>
         </div>
-        {(order.offers.length > 0 || order.status !== "pending") && (
-          <div className={recordGap}><NegotiationRecord order={order} viewer={role} /></div>
-        )}
+        {/* A request still waiting for its first offer shows the money from the start (9.1a). */}
+        {order.status === "pending" && <div className={recordGap}><RequestOnTable order={order} viewer={role} /></div>}
+        <div className={recordGap}><NegotiationRecord order={order} viewer={role} /></div>
       </div>
     </div>
   );

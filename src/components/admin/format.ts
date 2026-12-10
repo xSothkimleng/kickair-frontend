@@ -70,3 +70,13 @@ export function errorMessage(err: unknown, fallback = "Something went wrong. Ple
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }
+
+/** A transaction's own number, TXN-000123 (the API sends it as `reference`; same format). */
+export function txnRef(t: { id: number; reference?: string }): string {
+  return t.reference ?? `TXN-${String(t.id).padStart(6, "0")}`;
+}
+
+/** An order's number, ORD-000040. */
+export function orderRef(id: number): string {
+  return `ORD-${String(id).padStart(6, "0")}`;
+}

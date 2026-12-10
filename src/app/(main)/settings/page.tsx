@@ -620,10 +620,15 @@ export default function SettingsPage() {
   const [deactivateReason, setDeactivateReason] = React.useState("");
   const [deactivateOther, setDeactivateOther] = React.useState("");
   const [deactivateWord, setDeactivateWord] = React.useState("");
+  // The same dialog deactivates or deletes the account (X9); only the words and the call differ.
+  const [leaveMode, setLeaveMode] = React.useState<"deactivate" | "delete">("deactivate");
+  const deleting = leaveMode === "delete";
+  const confirmWord = deleting ? "DELETE" : "DEACTIVATE";
   const deactivateReasonText = deactivateReason === "other"
     ? (deactivateOther.trim() ? `Other: ${deactivateOther.trim()}` : "")
     : deactivateReason;
-  const canDeactivate = deactivateReasonText !== "" && deactivateWord.trim().toUpperCase() === "DEACTIVATE";
+  const canDeactivate = deactivateReasonText !== "" && deactivateWord.trim().toUpperCase() === confirmWord;
+  const openLeave = (mode: "deactivate" | "delete") => { setLeaveMode(mode); setDeactivateOpen(true); };
 
   const closeDeactivate = () => {
     setDeactivateOpen(false);
@@ -638,12 +643,19 @@ export default function SettingsPage() {
     setDeactivating(true);
     setDeactivateError("");
     try {
-      await api.deactivateAccount(deactivateReasonText);
-      setUser(null);
-      toast.success({ title: "Account deactivated", description: "Sign in within 30 days to bring it back." });
+      if (deleting) {
+        const { deletion_due_at } = await api.deleteAccount(deactivateReasonText);
+        const due = new Date(deletion_due_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+        setUser(null);
+        toast.success({ title: "Account scheduled for deletion", description: `It will be deleted on ${due}. Sign in before then to restore it.` });
+      } else {
+        await api.deactivateAccount(deactivateReasonText);
+        setUser(null);
+        toast.success({ title: "Account deactivated", description: "Sign in within 30 days to bring it back." });
+      }
       router.push("/");
     } catch (err) {
-      setDeactivateError(err instanceof Error ? err.message : "Could not deactivate your account. Please try again.");
+      setDeactivateError(err instanceof Error ? err.message : `Could not ${deleting ? "delete" : "deactivate"} your account. Please try again.`);
       setDeactivating(false);
     }
   };
@@ -1358,16 +1370,32 @@ export default function SettingsPage() {
           <div className={flexOne}>
             <p className={dangerTitle}>Deactivate account</p>
             <p className={dangerText}>
-              Your profile will be hidden and all active orders must be completed first. This action
-              can be reversed within 30 days.
+              Your profile is hidden{user?.is_freelancer ? " and your services are delisted (moved to Drafts)" : ""}. All
+              active orders must be completed first. Sign in within 30 days to reactivate.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setDeactivateOpen(true)}
+            onClick={() => openLeave("deactivate")}
             className={btn({ tone: "dangerOutline" })}
           >
             Deactivate account
+          </button>
+        </div>
+        <div className={dangerBox}>
+          <div className={flexOne}>
+            <p className={dangerTitle}>Delete account</p>
+            <p className={dangerText}>
+              Your account is switched off now and deleted for good after 30 days. Until then you can restore it by
+              signing in. Your orders must be finished and your wallet empty first.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openLeave("delete")}
+            className={btn({ tone: "dangerOutline" })}
+          >
+            Delete account
           </button>
         </div>
       </div>
@@ -1385,13 +1413,23 @@ export default function SettingsPage() {
               <AlertTriangle size={20} />
             </span>
             <div>
-              <p className={dialogTitle}>Deactivate your account?</p>
+              <p className={dialogTitle}>{deleting ? "Delete your account?" : "Deactivate your account?"}</p>
               <p className={dialogDesc}>
-                Your profile will be hidden from clients and you&apos;ll be signed out everywhere. You
-                can reactivate within 30 days by signing back in.
+                {deleting
+                  ? "Your account is switched off now and you'll be signed out everywhere. In 30 days your name, contact details, profile, services and ID documents are wiped for good. Sign in before then to restore it. Orders, payments and reviews stay in the other person's history under \u201cDeleted user\u201d."
+                  : "Your profile will be hidden and you'll be signed out everywhere. You can reactivate within 30 days by signing back in."}
               </p>
             </div>
           </div>
+
+          {user?.is_freelancer && (
+            <div className={css({ mt: "16px" })}>
+              <Alert tone="warning">
+                All your live services will be delisted and moved to Drafts. If you come back, publish them again from My
+                Services; each one goes to admin review before it is live again.
+              </Alert>
+            </div>
+          )}
 
           <div className={deactivateSection}>
             <p className={deactivateLabel}>Why are you leaving?</p>
@@ -1420,12 +1458,12 @@ export default function SettingsPage() {
 
           <div className={deactivateDivider}>
             <p className={deactivateLabel}>
-              To confirm, type <span className={deactivateWordChip}>DEACTIVATE</span> below
+              To confirm, type <span className={deactivateWordChip}>{confirmWord}</span> below
             </p>
             <TextInput
               value={deactivateWord}
               onChange={setDeactivateWord}
-              placeholder="DEACTIVATE"
+              placeholder={confirmWord}
               disabled={deactivating}
               autoComplete="off"
             />
@@ -1446,7 +1484,7 @@ export default function SettingsPage() {
             Cancel
           </button>
           <button type="button" disabled={deactivating || !canDeactivate} onClick={handleDeactivate} className={btn({ tone: "dangerSolid" })}>
-            {deactivating ? "Deactivating…" : "Deactivate"}
+            {deactivating ? (deleting ? "Deleting…" : "Deactivating…") : deleting ? "Delete account" : "Deactivate"}
           </button>
         </div>
       </BareModal>

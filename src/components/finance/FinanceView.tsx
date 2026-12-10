@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { Wallet as WalletIcon, Plus as AddIcon, ArrowUp as ArrowUpIcon, ArrowDown as ArrowDownIcon, ShieldCheck as ShieldIcon, Clock as PendingIcon } from "lucide-react";
 import { css } from "styled-system/css";
 import { tapTarget } from "@/components/ds/tap";
@@ -13,12 +14,13 @@ import { Annot, StatusChip, TopUpDialog, WithdrawDialog, fmtUsd } from "@/compon
 import { MONEY } from "@/lib/moneyTerms";
 import { formatAmount } from "@/lib/format";
 
-type StatusFilter = "all" | "completed" | "pending" | "cancelled";
-const STATUS_FILTERS: [StatusFilter, string][] = [
+// Rows never change after they are written (7.3), so the filters are by meaning, not by status.
+type FlowFilter = "all" | "in" | "out" | "hold";
+const FLOW_FILTERS: [FlowFilter, string][] = [
   ["all", "All"],
-  ["pending", "Pending"],
-  ["completed", "Completed"],
-  ["cancelled", "Cancelled"],
+  ["in", "Money in"],
+  ["out", "Money out"],
+  ["hold", "On hold"],
 ];
 
 /** "space" = this space's side of the wallet plus top-ups and withdrawals, which belong to both. */
@@ -42,28 +44,42 @@ const SPACE: Record<Mode, { role: TransactionRole; filterLabel: string; historyS
   },
 };
 
-/** Per-type display: label + how the amount reads. "in" = green +, "out" = –, "info" = unsigned. */
-const TYPE_DISPLAY: Record<string, { label: string; flow: "in" | "out" | "info" }> = {
-  deposit: { label: MONEY.topUp, flow: "in" },
-  withdrawal: { label: MONEY.withdrawal, flow: "out" },
-  payment: { label: MONEY.committedToOrder, flow: "out" },
-  release: { label: MONEY.orderCompletedReleased, flow: "info" },
-  refund: { label: MONEY.refundReceived, flow: "in" },
-  // The earning row keeps its label once released; the clearance row is the release itself.
-  earning: { label: MONEY.pendingEarnings, flow: "info" },
-  clearance: { label: MONEY.earningReleased, flow: "in" },
-};
+type Flow = "in" | "out" | "info";
+type ChipTone = "completed" | "pending" | "failed";
+interface Display { label: string; flow: Flow; hold?: boolean; state: string; tone: ChipTone }
 
-function typeDisplay(t: Transaction): { label: string; flow: "in" | "out" | "info" } {
-  if (t.type === "dispute_release") {
-    return { label: MONEY.releasedToFreelancer, flow: t.role === "buyer" ? "info" : "in" };
+/**
+ * How each kind of row reads: its label, whether money came in or went out, and a fixed
+ * state. Rows written since 7.3 never change; rows written before were edited in place, so
+ * for those the stored status still decides the state.
+ */
+function typeDisplay(t: Transaction): Display {
+  const legacy = (pending: [string, ChipTone]): [string, ChipTone] =>
+    t.status === "completed" ? ["Released", "completed"] : t.status === "cancelled" ? ["Cancelled", "failed"] : pending;
+  switch (t.type) {
+    case "deposit": return { label: MONEY.topUp, flow: "in", state: "Added", tone: "completed" };
+    case "withdrawal": {
+      const [state, tone]: [string, ChipTone] = t.status === "completed" ? ["Paid", "completed"] : t.status === "cancelled" ? ["Returned", "failed"] : ["Sent for approval", "pending"];
+      return { label: "Withdrawal requested", flow: "out", state, tone };
+    }
+    case "withdrawal_paid": return { label: "Withdrawal paid", flow: "info", state: "Sent to your bank", tone: "completed" };
+    case "withdrawal_returned": return { label: "Withdrawal returned", flow: "in", state: "Back in your balance", tone: "completed" };
+    case "payment": { const [state, tone] = legacy(["On hold for the order", "pending"]); return { label: "Paid into escrow", flow: "out", hold: true, state, tone }; }
+    case "release": return { label: "Released to the freelancer", flow: "info", state: "Paid out", tone: "completed" };
+    case "refund": return { label: "Refund", flow: "in", state: "Back in your balance", tone: "completed" };
+    case "earning": { const [state, tone] = legacy(["On hold", "pending"]); return { label: "Earning on hold", flow: "info", hold: true, state, tone }; }
+    case "clearance": return { label: MONEY.earningReleased, flow: "in", state: "In your balance", tone: "completed" };
+    case "earning_cancelled": return { label: "Earning cancelled", flow: "info", state: "Removed from on hold", tone: "failed" };
+    case "dispute_release":
+      return t.role === "buyer"
+        ? { label: "Released to the freelancer (dispute decision)", flow: "info", state: "Paid out", tone: "completed" }
+        : { label: "Earning released (dispute decision)", flow: "in", state: "In your balance", tone: "completed" };
+    case "dispute_refund":
+      return t.role === "buyer"
+        ? { label: "Refund (dispute decision)", flow: "in", state: "Back in your balance", tone: "completed" }
+        : { label: MONEY.refundedToClient, flow: "info", state: "Refunded", tone: "failed" };
+    default: return { label: "Transaction", flow: "info", state: t.status, tone: "completed" };
   }
-  if (t.type === "dispute_refund") {
-    return t.role === "buyer"
-      ? { label: MONEY.refundReceived, flow: "in" }
-      : { label: MONEY.refundedToClient, flow: "info" };
-  }
-  return TYPE_DISPLAY[t.type] ?? { label: "Transaction", flow: "info" };
 }
 
 const ROLE_TAG: Record<TransactionRole, { label: string; color: string; bg: string }> = {
@@ -165,6 +181,7 @@ const statusBtn = css(tapTarget, {
 const emptyText = css({ textAlign: "center", py: "32px", textStyle: "body", color: "ink2" });
 const txnRow = css({
   display: "flex", alignItems: "center", gap: "14px", py: "14px",
+  "&[data-link]": { cursor: "pointer", borderRadius: "8px", _hover: { bg: "surface2" }, _focusVisible: { outline: "none", boxShadow: "focusRing" } },
   borderBottomWidth: "1px", borderBottomStyle: "solid", borderBottomColor: "hairline",
   "&:last-of-type": { borderBottomStyle: "none" },
 });
@@ -181,6 +198,8 @@ const txnTag = css({
 });
 const txnMeta = css({ textStyle: "meta", fontWeight: 500, color: "ink2" });
 const txnRef = css({ fontVariantNumeric: "tabular-nums" });
+const txnRefLine = css({ textStyle: "micro", color: "ink3", fontVariantNumeric: "tabular-nums", mt: "2px" });
+const openLink = css({ color: "ink2", fontWeight: 600 });
 const txnNote = css({ textStyle: "meta", color: "ink3", fontStyle: "italic", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 const txnRight = css({ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "5px" });
 const txnAmount = css({ fontVariantNumeric: "tabular-nums", textStyle: "body", fontWeight: 600 });
@@ -198,11 +217,12 @@ export default function FinanceView({ mode }: { mode: Mode }) {
     ["all", "All activity"],
     ["account", "Top-ups and withdrawals"],
   ];
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [flowFilter, setFlowFilter] = useState<FlowFilter>("all");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("space");
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [showWithdraw, setShowWithdraw] = useState(false);
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   const { data, isLoading, error, refetch } = useQuery({
     // Its own key under "wallet": checkout and the pay dialogs keep the bare wallet at
@@ -236,10 +256,16 @@ export default function FinanceView({ mode }: { mode: Mode }) {
   const matchesRole = (role: TransactionRole | "account") =>
     roleFilter === "all" || role === "account" || (roleFilter === "space" && role === space.role);
 
-  const filtered = transactions.filter(t =>
-    (statusFilter === "all" || t.status === statusFilter) &&
-    matchesRole(t.role ?? "account")
-  );
+  const matchesFlow = (t: Transaction) => {
+    if (flowFilter === "all") return true;
+    const d = typeDisplay(t);
+    return flowFilter === "hold" ? !!d.hold : d.flow === flowFilter;
+  };
+  const filtered = transactions.filter(t => matchesFlow(t) && matchesRole(t.role ?? "account"));
+
+  // Every row with an order opens it (on the side this row belongs to).
+  const orderHref = (t: Transaction) =>
+    t.order_id ? (t.role === "seller" ? `/dashboard/freelancer/orders/${t.order_id}` : `/dashboard/orders/${t.order_id}`) : null;
 
   const formatDate = (s: string) => new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const txnTitle = (t: Transaction) => t.metadata?.service_title || t.order?.service?.title || t.description || "Transaction";
@@ -371,8 +397,8 @@ export default function FinanceView({ mode }: { mode: Mode }) {
             ))}
           </div>
           <div className={filterRow}>
-            {STATUS_FILTERS.map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setStatusFilter(k)} className={statusBtn} data-active={statusFilter === k ? "" : undefined}>
+            {FLOW_FILTERS.map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setFlowFilter(k)} className={statusBtn} data-active={flowFilter === k ? "" : undefined}>
                 {label}
               </button>
             ))}
@@ -385,8 +411,16 @@ export default function FinanceView({ mode }: { mode: Mode }) {
               {filtered.map(t => {
                 const display = typeDisplay(t);
                 const roleTag = ROLE_TAG[t.role ?? "account"];
+                const href = orderHref(t);
                 return (
-                  <div key={t.id} className={txnRow}>
+                  <div
+                    key={t.id}
+                    className={txnRow}
+                    data-link={href ? "" : undefined}
+                    role={href ? "link" : undefined}
+                    tabIndex={href ? 0 : undefined}
+                    onClick={href ? () => router.push(href) : undefined}
+                    onKeyDown={href ? (e) => { if (e.key === "Enter") router.push(href); } : undefined}>
                     <div className={txnIcon}>
                       {display.flow === "in"
                         ? <ArrowDownIcon size={18} className={css({ color: "success" })} />
@@ -405,6 +439,12 @@ export default function FinanceView({ mode }: { mode: Mode }) {
                         {display.label} · {formatDate(t.created_at)}
                         {t.order_reference ? <span className={txnRef}> · {t.order_reference}</span> : null}
                       </p>
+                      <p className={txnRefLine}>
+                        {t.reference}
+                        {t.follows_reference ? <> · for {t.follows_reference}</> : null}
+                        {t.metadata?.reference ? <> · Bank reference {String(t.metadata.reference)}</> : null}
+                        {href ? <span className={openLink}> · Open order ›</span> : null}
+                      </p>
                       {t.metadata?.note && (
                         <p className={txnNote}>
                           “{t.metadata.note}”
@@ -421,7 +461,7 @@ export default function FinanceView({ mode }: { mode: Mode }) {
                       <p className={txnAmount} style={{ color: display.flow === "in" ? "var(--colors-successText)" : display.flow === "out" ? "var(--colors-ink)" : "var(--colors-ink3)" }}>
                         {display.flow === "in" ? "+" : display.flow === "out" ? "–" : ""}{fmtUsd(Math.abs(parseFloat(t.amount_raw)))}
                       </p>
-                      <StatusChip status={t.status === "cancelled" ? "failed" : t.status}>{t.status.charAt(0).toUpperCase() + t.status.slice(1)}</StatusChip>
+                      <StatusChip status={display.tone}>{display.state}</StatusChip>
                     </div>
                   </div>
                 );

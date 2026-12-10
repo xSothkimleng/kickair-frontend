@@ -31,8 +31,8 @@ export function useJobPosts(status: string, page: number, enabled = true) {
 export function useWithdrawals(status: string, page: number, enabled = true) {
   return useQuery({ queryKey: qk.admin.withdrawals({ status, page }), queryFn: () => api.getAdminWithdrawals(page, status), placeholderData: (prev) => prev, enabled });
 }
-export function useTransactions(type: string, page: number, enabled = true, userId?: number) {
-  return useQuery({ queryKey: qk.admin.transactions({ type, page, userId }), queryFn: () => api.getAdminTransactions(page, type || undefined, undefined, userId), placeholderData: (prev) => prev, enabled });
+export function useTransactions(type: string, page: number, enabled = true, userId?: number, search?: string) {
+  return useQuery({ queryKey: qk.admin.transactions({ type, page, userId, search }), queryFn: () => api.getAdminTransactions(page, type || undefined, undefined, userId, search || undefined), placeholderData: (prev) => prev, enabled });
 }
 export function useOrders(params: { page?: number; status?: string; search?: string; user?: number }, enabled = true) {
   return useQuery({ queryKey: qk.admin.orders(params), queryFn: () => api.getAdminOrders(params), placeholderData: (prev) => prev, enabled });

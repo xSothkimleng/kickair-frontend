@@ -104,7 +104,11 @@ export type TransactionType =
   | "clearance"
   | "withdrawal"
   | "dispute_release"
-  | "dispute_refund";
+  | "dispute_refund"
+  // Follow-up rows (7.3): rows are never edited; what happens next is its own row.
+  | "withdrawal_paid"
+  | "withdrawal_returned"
+  | "earning_cancelled";
 
 /** Which hat the user wore for this row (derived server-side). */
 export type TransactionRole = "buyer" | "seller" | "account";
@@ -115,6 +119,9 @@ export interface Transaction {
   wallet_id: number;
   order_id: number | null;
   order_reference?: string | null; // "ORD-000045"
+  /** The row this one follows up, e.g. a refund follows its payment ("for TXN-000412"). */
+  follows_id?: number | null;
+  follows_reference?: string | null;
   type: TransactionType;
   role?: TransactionRole;
   amount: string;

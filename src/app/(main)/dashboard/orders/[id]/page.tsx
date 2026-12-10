@@ -1,6 +1,7 @@
 "use client";
 
 import OrderDeadlinePanel from "@/components/dashboard/OrderDeadlinePanel";
+import CounterpartRestrictionNotice from "@/components/dashboard/CounterpartRestrictionNotice";
 import { useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@/lib/queryKeys";
@@ -41,7 +42,7 @@ import { downloadOrderAttachment } from "@/lib/downloadFile";
 import { OrderStatus, Dispute, EvidenceFile } from "@/types/order";
 import { useAuth } from "@/components/context/AuthContext";
 import DisputeSettlementRows from "@/components/dashboard/DisputeSettlementRows";
-import OrderRecord, { requestDetailsOf } from "@/components/dashboard/OrderRecord";
+import OrderRecord, { requestDetailsOf, jobOriginPreEvents } from "@/components/dashboard/OrderRecord";
 import { MONEY, autoApproveClientNote } from "@/lib/moneyTerms";
 import { formatAmount, formatDeadline, revisionsText, revisionsUsedText } from "@/lib/format";
 
@@ -398,6 +399,8 @@ export default function ClientOrderDetailPage() {
           <p className={placedCss}>Placed on {formatDate(order.created_at)}</p>
         </div>
 
+        <CounterpartRestrictionNotice order={order} />
+
         {actionError && (
           <div className={topAlertCss}>
             <span className={topAlertIconCss}><ErrorIcon size={22} /></span>
@@ -484,9 +487,10 @@ export default function ClientOrderDetailPage() {
             preEvents={isCustom && order.custom_order ? [
               ...(order.custom_order.requested_at ? [{ id: -101, event_type: "request_sent", description: "You sent a custom request to the freelancer.", actor_role: "client" as const, created_at: order.custom_order.requested_at, request: requestDetailsOf(order.custom_order) }] : []),
               ...(!(order.custom_order.offers?.length) && order.custom_order.offered_at ? [{ id: -102, event_type: "offer_sent", description: "The freelancer sent you a custom offer.", actor_role: "freelancer" as const, created_at: order.custom_order.offered_at }] : []),
-            ] : undefined}
+            ] : jobOriginPreEvents(order.job_origin, "client")}
             rounds={order.custom_order?.offers}
             roundsViewer="client"
+            clientNote={order.client_note}
           />
 
           {/* ── Section 5: Status card ── */}

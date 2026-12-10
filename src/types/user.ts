@@ -165,6 +165,12 @@ export interface User {
   email_verified_at: string | null;
   /** Only on your own account. False when it was created with Google and no password has been set yet. */
   has_password?: boolean;
+  /** Only on your own account. Set while it is switched off; the site shows the account wall. */
+  deactivated_at?: string | null;
+  /** Only on your own account. When a requested deletion wipes it (30 days after asking), unless restored. */
+  deletion_due_at?: string | null;
+  /** Only on your own account. Set while it is suspended or banned; the site shows the restriction wall (13.3). */
+  restriction?: UserRestriction | null;
   created_at?: string;
   is_freelancer: boolean;
   is_client: boolean;
@@ -251,4 +257,28 @@ export interface FreelancerProfilesListResponse {
     to: number | null;
     total: number;
   };
+}
+
+/** An open order a suspended or banned person may still finish. */
+export interface RestrictedOpenOrder {
+  id: number;
+  title: string | null;
+  status: string;
+  /** Which side of the order this person is on: picks the client or freelancer order page. */
+  role: "client" | "freelancer";
+}
+
+/**
+ * A suspension or ban (13.3). "finishing": they may still finish their open orders;
+ * "locked": only the wall. A suspension's days start at the lock-out, so `ends_at`
+ * is set only then (null with days = until an admin lifts it).
+ */
+export interface UserRestriction {
+  kind: "suspended" | "banned";
+  reason: string | null;
+  stage: "finishing" | "locked";
+  days: number | null;
+  ends_at: string | null;
+  open_orders: RestrictedOpenOrder[];
+  money: { available: number; held: number; withdrawal_waiting: number } | null;
 }

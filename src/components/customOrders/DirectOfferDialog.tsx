@@ -53,7 +53,13 @@ const actions = css({ display: "flex", gap: "10px" });
  * to one of your active services, and send a one-time-payment offer. The client
  * must accept and pay — the freelancer can never approve it themselves.
  */
-export default function DirectOfferDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function DirectOfferDialog({ open, onClose, clientUserId: fixedClientId, clientName: fixedClientName }: {
+  open: boolean;
+  onClose: () => void;
+  /** Opened from a chat: the offer is for this person and the "For" picker is hidden. */
+  clientUserId?: number;
+  clientName?: string;
+}) {
   const invalidate = useCoInvalidate();
   const { conversations, loading: convsLoading } = useConversations();
 
@@ -79,7 +85,8 @@ export default function DirectOfferDialog({ open, onClose }: { open: boolean; on
     return Array.from(seen.values());
   }, [conversations]);
 
-  const [clientUserId, setClientUserId] = useState<number | "">("");
+  const [pickedClientId, setClientUserId] = useState<number | "">("");
+  const clientUserId = fixedClientId ?? pickedClientId;
   const [serviceId, setServiceId] = useState<number | "">("");
   const [scope, setScope] = useState("");
   const [deliveryDays, setDeliveryDays] = useState("30");
@@ -92,7 +99,7 @@ export default function DirectOfferDialog({ open, onClose }: { open: boolean; on
   const [sent, setSent] = useState(false);
 
   const total = Number(amount) || 0;
-  const clientName = people.find((p) => p.id === clientUserId)?.name ?? "the client";
+  const clientName = fixedClientName ?? people.find((p) => p.id === clientUserId)?.name ?? "the client";
 
   const reset = () => {
     setClientUserId(""); setServiceId(""); setScope(""); setNote("");
@@ -143,7 +150,7 @@ export default function DirectOfferDialog({ open, onClose }: { open: boolean; on
       <div className={header}>
         <div>
           <p className={coLabelAccent}>Custom order</p>
-          <Dialog.Title className={dlgTitle}>{sent ? "Offer sent" : "Propose a custom order"}</Dialog.Title>
+          <Dialog.Title className={dlgTitle}>{sent ? "Offer sent" : fixedClientId ? `Propose a custom order to ${clientName}` : "Propose a custom order"}</Dialog.Title>
         </div>
         <button type="button" aria-label="Close" onClick={handleClose} className={coIconBtn()}><X size={20} /></button>
       </div>
@@ -164,8 +171,8 @@ export default function DirectOfferDialog({ open, onClose }: { open: boolean; on
           <div className={body}>
             {error && <Alert tone="error" onClose={() => setError(null)}>{error}</Alert>}
 
-            <div className={twoCol}>
-              <div>
+            <div className={fixedClientId ? undefined : twoCol}>
+              {!fixedClientId && <div>
                 <p className={labelCss}>For</p>
                 <CoSelect
                   value={clientUserId}
@@ -174,7 +181,7 @@ export default function DirectOfferDialog({ open, onClose }: { open: boolean; on
                   placeholder="Pick a person…"
                   emptyLabel={convsLoading ? "Loading conversations…" : people.length === 0 ? "No conversations yet. Message a client first" : undefined}
                 />
-              </div>
+              </div>}
               <div>
                 <p className={labelCss}>From your service</p>
                 <CoSelect

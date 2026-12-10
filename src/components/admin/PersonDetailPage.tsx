@@ -4,13 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { css, cx } from "styled-system/css";
 import { ArrowLeft, Ban, Check, ClipboardList, ExternalLink, Mail, MapPin, PauseCircle, PlayCircle, Star, Wallet } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type AdminAccountStatus } from "@/lib/api";
 import RichTextDisplay from "@/components/ui/RichTextDisplay";
 import { OrdersTable } from "./OrdersPage";
 import { useAdminAction, useOrders, useTransactions, useUser } from "./queries";
 import { useToast } from "./toast";
-import { Avatar, Btn, EmptyState, ErrorState, Field, Input, Loading, Modal, Pager, Panel, PanelHead, Pill, Tabs, Textarea, grid, kvList, page, row, stack, table, text } from "./ui";
-import { ago, dateTime, errorMessage, longDate, money, shortDate } from "./format";
+import { Avatar, Btn, EmptyState, ErrorState, Field, Input, Loading, Modal, Pager, Panel, PanelHead, Pill, Select, Tabs, Textarea, grid, kvList, page, row, stack, table, text } from "./ui";
+import { ago, dateTime, errorMessage, longDate, money, orderRef, shortDate, txnRef } from "./format";
 import { accountPill, accountState, kycLabel, kycState, txnMeta } from "./labels";
 import { MONEY } from "@/lib/moneyTerms";
 
@@ -42,20 +42,24 @@ export default function PersonDetailPage({ id }: { id: number }) {
   const txns = useTransactions("", txnPage, tab === "transactions", id);
   const [modal, setModal] = useState<"email" | "suspend" | "ban" | null>(null);
   const [reason, setReason] = useState("");
+  // Suspend / ban options (13.3): length counted from the lock-out, and whether open orders get finished first.
+  const [days, setDays] = useState("7");
+  const [blockNow, setBlockNow] = useState(false);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [kycReason, setKycReason] = useState("");
   const [kycRejecting, setKycRejecting] = useState(false);
 
   const invalidate = [["admin", "user", String(id)]];
-  const suspend = useAdminAction((r: string) => api.suspendAdminUser(id, r), { invalidate });
+  const suspend = useAdminAction(({ r, d, now }: { r: string; d: number | null; now: boolean }) => api.suspendAdminUser(id, r, d, now), { invalidate });
   const unsuspend = useAdminAction<void>(() => api.unsuspendAdminUser(id), { invalidate });
-  const ban = useAdminAction((r: string) => api.banAdminUser(id, r), { invalidate });
+  const ban = useAdminAction(({ r, now }: { r: string; now: boolean }) => api.banAdminUser(id, r, now), { invalidate });
   const unban = useAdminAction<void>(() => api.unbanAdminUser(id), { invalidate });
+  const lock = useAdminAction<void>(() => api.lockAdminUser(id), { invalidate });
   const email = useAdminAction(({ s, m }: { s: string; m: string }) => api.sendAdminUserEmail(id, s, m), { invalidate });
   const approveKyc = useAdminAction((kycId: number) => api.approveKyc(kycId), { invalidate });
   const rejectKyc = useAdminAction(({ kycId, note }: { kycId: number; note: string }) => api.rejectKyc(kycId, note), { invalidate });
-  const busy = suspend.isPending || unsuspend.isPending || ban.isPending || unban.isPending || email.isPending || approveKyc.isPending || rejectKyc.isPending;
+  const busy = suspend.isPending || unsuspend.isPending || ban.isPending || unban.isPending || lock.isPending || email.isPending || approveKyc.isPending || rejectKyc.isPending;
 
   if (user.isLoading) return <div className={page}><Loading tall /></div>;
   if (user.isError || !p) {
@@ -76,12 +80,15 @@ export default function PersonDetailPage({ id }: { id: number }) {
   const roles = [p.is_freelancer ? "Freelancer" : null, p.is_client ? "Client" : null].filter(Boolean) as string[];
   const showVerification = p.is_freelancer || !!kyc;
 
-  const close = () => { setModal(null); setReason(""); setSubject(""); setBody(""); };
+  const restriction = p.account_status.restriction ?? null;
+  const openOrders = p.account_status.open_orders ?? [];
+  const close = () => { setModal(null); setReason(""); setSubject(""); setBody(""); setDays("7"); setBlockNow(false); };
   const guard = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast(ok); return true; } catch (err) { toast(errorMessage(err), "error"); return false; }
   };
-  const doSuspend = async () => { if (await guard(() => suspend.mutateAsync(reason.trim()), `${p.name} suspended.`)) close(); };
-  const doBan = async () => { if (await guard(() => ban.mutateAsync(reason.trim()), `${p.name} banned.`)) close(); };
+  const doSuspend = async () => { if (await guard(() => suspend.mutateAsync({ r: reason.trim(), d: days ? Number(days) : null, now: blockNow }), `${p.name} suspended.`)) close(); };
+  const doBan = async () => { if (await guard(() => ban.mutateAsync({ r: reason.trim(), now: blockNow }), `${p.name} banned.`)) close(); };
+  const doLock = () => guard(() => lock.mutateAsync(), `${p.name} is locked out now.`);
   const doReinstate = () => guard(() => (status === "banned" ? unban.mutateAsync() : unsuspend.mutateAsync()), `${p.name} is active again.`);
   const doEmail = async () => { if (await guard(() => email.mutateAsync({ s: subject.trim(), m: body.trim() }), `Email sent to ${p.email}.`)) close(); };
 
@@ -125,9 +132,10 @@ export default function PersonDetailPage({ id }: { id: number }) {
         <div className={banner} data-kind={status}>
           {status === "banned" ? <Ban size={16} /> : <PauseCircle size={16} />}
           <div className={css({ flex: 1 })}>
-            <p className={text({ weight: 600, size: "meta" })}>{status === "banned" ? `Banned ${p.account_status.banned_at ? ago(p.account_status.banned_at) : ""}. They cannot sign in.` : `Suspended ${p.account_status.suspended_at ? ago(p.account_status.suspended_at) : ""}. They cannot sign in or act until reinstated.`}</p>
+            <p className={text({ weight: 600, size: "meta" })}>{restrictionSentence(status, restriction, openOrders.length, status === "banned" ? p.account_status.banned_at : p.account_status.suspended_at)}</p>
             {statusReason ? <p className={text({ size: "meta" })}>{statusReason}</p> : null}
           </div>
+          {restriction?.stage === "finishing" ? <Btn size="sm" variant="dangerSoft" onClick={doLock} disabled={busy}>{lock.isPending ? "Blocking…" : "Block now"}</Btn> : null}
         </div>
       ) : null}
 
@@ -196,7 +204,7 @@ export default function PersonDetailPage({ id }: { id: number }) {
                   <tbody>
                     {(txns.data?.data.data ?? []).map((t) => (
                       <tr key={t.id}>
-                        <td className={css({ whiteSpace: "nowrap" })}><p className={text({ weight: 500 })}>{dateTime(t.created_at)}</p><p className={text({ size: "micro", tone: 3, mono: true })}>#{t.id}{t.order_id ? <> · <Link href={`/admin/orders/${t.order_id}`} className={css({ _hover: { textDecoration: "underline" } })}>order #{t.order_id}</Link></> : null}</p></td>
+                        <td className={css({ whiteSpace: "nowrap" })}><p className={text({ weight: 500 })}>{dateTime(t.created_at)}</p><p className={text({ size: "micro", tone: 3, mono: true })}>{txnRef(t)}{t.order_id ? <> · <Link href={`/admin/orders/${t.order_id}`} className={css({ _hover: { textDecoration: "underline" } })}>{orderRef(t.order_id)}</Link></> : null}</p></td>
                         <td><span className={text({ tone: 2 })}>{t.description}</span>{t.metadata?.reference ? <p className={text({ size: "micro", tone: 3, mono: true })}>Ref {t.metadata.reference}</p> : null}</td>
                         <td><Pill tone={txnMeta(t.type).tone}>{txnMeta(t.type).label}</Pill></td>
                         <td className="num"><span className={css({ fontVariantNumeric: "tabular-nums", fontWeight: 600 })}>{money(t.amount)}</span></td>
@@ -280,14 +288,77 @@ export default function PersonDetailPage({ id }: { id: number }) {
           <Field label="Message"><Textarea value={body} onChange={(e) => setBody(e.target.value)} className={css({ minH: "140px" })} /></Field>
         </div>
       </Modal>
-      <Modal open={modal === "suspend"} onClose={close} title={`Suspend ${p.name}`} description="They are signed out everywhere and cannot sign in until reinstated. Their listings stay as they are." size="sm"
+      <Modal open={modal === "suspend"} onClose={close} title={`Suspend ${p.name}`} description="Their profile and services leave the marketplace at once, and orders nobody accepted yet are declined and refunded." size="sm"
         footer={<><Btn variant="ghost" onClick={close}>Cancel</Btn><Btn variant="primary" disabled={!reason.trim() || busy} onClick={doSuspend}>{suspend.isPending ? "Suspending…" : "Suspend"}</Btn></>}>
-        <Field label="Reason" hint="Kept on their record."><Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <div className={stack({ gap: 3 })}>
+          <Field label="Reason" hint="They see this on their screen and in the email."><Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field label="How long" hint="Counted from when they're locked out.">
+            <Select value={days} onChange={(e) => setDays(e.target.value)}>
+              <option value="1">1 day</option>
+              <option value="3">3 days</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+              <option value="">Until I reinstate them</option>
+            </Select>
+          </Field>
+          <OpenOrdersChoice orders={openOrders} blockNow={blockNow} onChange={setBlockNow} />
+        </div>
       </Modal>
-      <Modal open={modal === "ban"} onClose={close} title={`Ban ${p.name}`} description="They are signed out everywhere and cannot sign in again. This can be undone." size="sm"
+      <Modal open={modal === "ban"} onClose={close} title={`Ban ${p.name}`} description="Their profile and services leave the marketplace at once, and orders nobody accepted yet are declined and refunded. Once they're locked out they can only withdraw their money, all at once. This can be undone." size="sm"
         footer={<><Btn variant="ghost" onClick={close}>Cancel</Btn><Btn variant="danger" disabled={!reason.trim() || busy} onClick={doBan}>{ban.isPending ? "Banning…" : "Ban account"}</Btn></>}>
-        <Field label="Reason" hint="Kept on their record."><Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <div className={stack({ gap: 3 })}>
+          <Field label="Reason" hint="They see this on their screen and in the email."><Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <OpenOrdersChoice orders={openOrders} blockNow={blockNow} onChange={setBlockNow} />
+        </div>
       </Modal>
     </div>
+  );
+}
+
+type Restriction = NonNullable<AdminAccountStatus["restriction"]>;
+type OpenOrder = NonNullable<AdminAccountStatus["open_orders"]>[number];
+
+const ORDER_STATUS: Record<string, string> = { pending: "waiting to be accepted", active: "in progress", late: "late", delivered: "delivered", revision_requested: "changes requested", disputed: "in dispute" };
+
+/** The banner line for a suspended or banned person, by stage (13.3). */
+function restrictionSentence(status: string, r: Restriction | null, openCount: number, since: string | null): string {
+  const when = since ? ` ${ago(since)}` : "";
+  const orders = `${openCount} open ${openCount === 1 ? "order" : "orders"}`;
+  if (status === "banned") {
+    return r?.stage === "finishing"
+      ? `Banned${when}. Finishing ${orders}: they can work on those and nothing else, then they're signed out for good.`
+      : `Banned${when}. They can sign in only to withdraw their money, all at once. After that, not at all.`;
+  }
+  if (r?.stage === "finishing") {
+    return `Suspended${when}. Finishing ${orders}: they can work on those and nothing else. Then they're signed out ${r.days ? `for ${r.days} ${r.days === 1 ? "day" : "days"}` : "until reinstated"}.`;
+  }
+  return r?.ends_at
+    ? `Suspended until ${dateTime(r.ends_at)}. They can sign in only to see the countdown and withdraw their money.`
+    : `Suspended until reinstated. They can sign in only to withdraw their money.`;
+}
+
+/** In the Suspend and Ban windows: the open orders, and whether they get finished first. */
+function OpenOrdersChoice({ orders, blockNow, onChange }: { orders: OpenOrder[]; blockNow: boolean; onChange: (v: boolean) => void }) {
+  if (orders.length === 0) {
+    return <p className={text({ size: "meta", tone: 2 })}>No open orders, so they&apos;re locked out straight away.</p>;
+  }
+  return (
+    <>
+      <div className={stack({ gap: 1 })}>
+        <p className={text({ size: "meta", weight: 600 })}>{`${orders.length} open ${orders.length === 1 ? "order" : "orders"}`}</p>
+        {orders.map((o) => (
+          <p key={o.id} className={text({ size: "meta", tone: 2 })}>
+            <Link href={`/admin/orders/${o.id}`} className={css({ fontWeight: 500 })}>{orderRef(o.id)}</Link>
+            {` · ${o.title ?? "Untitled"} · ${ORDER_STATUS[o.status] ?? o.status} · they're the ${o.role}`}
+          </p>
+        ))}
+      </div>
+      <Field label="Their open orders" hint={blockNow ? "For scams, threats or fraud. The other person sees a notice and can open a dispute." : "They can only work on these orders. When the last one ends, they're locked out."}>
+        <Select value={blockNow ? "now" : "finish"} onChange={(e) => onChange(e.target.value === "now")}>
+          <option value="finish">Let them finish these orders</option>
+          <option value="now">Block now</option>
+        </Select>
+      </Field>
+    </>
   );
 }

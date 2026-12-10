@@ -11,7 +11,7 @@ import { accountPill, kycLabel, kycState, roleLabels } from "./labels";
 
 type RoleF = "" | "freelancer" | "client" | "both";
 type KycF = "" | "approved" | "pending" | "rejected" | "none";
-type StatusF = "" | "active" | "suspended" | "banned";
+type StatusF = "" | "active" | "deactivated" | "suspended" | "banned";
 type SortF = "joined-desc" | "joined-asc" | "name-asc" | "rating-desc";
 
 export default function PeoplePage() {
@@ -52,7 +52,7 @@ export default function PeoplePage() {
           <option value="">Any verification</option><option value="approved">Verified</option><option value="pending">Awaiting review</option><option value="rejected">Rejected</option><option value="none">Not verified</option>
         </Select>
         <Select value={status} onChange={(e) => pick(setStatus)(e.target.value as StatusF)} className={css({ w: "150px" })}>
-          <option value="">Any status</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="banned">Banned</option>
+          <option value="">Any status</option><option value="active">Active</option><option value="deactivated">Deactivated</option><option value="suspended">Suspended</option><option value="banned">Banned</option>
         </Select>
         <div className={css({ ml: "auto" })} />
         <Select value={sort} onChange={(e) => pick(setSort)(e.target.value as SortF)} className={css({ w: "170px" })}>

@@ -340,7 +340,7 @@ export default function OrdersContent() {
                                 </button>
                               </div>
                               <div className={cx(gridCellCss, answerCellCss)}>
-                                <button type="button" onClick={() => router.push(`/dashboard/custom-orders/${r.id}?action=pay`)} className={listBtn({ tone: "blue" })}>
+                                <button type="button" onClick={() => router.push(`/checkout/offer/${r.id}`)} className={listBtn({ tone: "blue" })}>
                                   <span className={startIconCss}><Check size={20} /></span>
                                   Accept
                                 </button>

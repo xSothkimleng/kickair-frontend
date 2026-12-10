@@ -35,6 +35,7 @@ export const qk = {
   },
   conversations: () => ["conversations"] as const,
   conversationEvents: (id: number | string) => ["conversations", "events", String(id)] as const,
+  conversationContext: (id: number | string) => ["conversations", "context", String(id)] as const,
   messages: {
     list: (conversationId: number | string) => ["messages", String(conversationId)] as const,
     unreadCount: () => ["messages", "unread-count"] as const,

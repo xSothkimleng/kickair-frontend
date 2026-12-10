@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { css, cx } from "styled-system/css";
 import { ArrowLeft, FileText } from "lucide-react";
-import OrderRecord, { requestDetailsOf } from "@/components/dashboard/OrderRecord";
+import OrderRecord, { requestDetailsOf, jobOriginPreEvents } from "@/components/dashboard/OrderRecord";
 import { MONEY, platformFee } from "@/lib/moneyTerms";
 import type { AdminOrderDetail } from "@/lib/api";
 import ConversationPanel from "./ConversationPanel";
@@ -11,7 +11,7 @@ import { DisputeStatus } from "./DisputesPage";
 import { OrderStatusPill } from "./OrdersPage";
 import { useOrder } from "./queries";
 import { Avatar, ErrorState, Eyebrow, Loading, Panel, PanelHead, Pill, grid, kvList, page, row, stack, table, text } from "./ui";
-import { dateTime, money, shortDate } from "./format";
+import { dateTime, money, shortDate, txnRef } from "./format";
 import { orderTypeLabel, txnMeta } from "./labels";
 
 const back = css({ display: "inline-flex", alignItems: "center", gap: "6px", textStyle: "ui", fontWeight: 500, color: "var(--td-ink-2) !important", mb: "14px", _hover: { color: "var(--td-ink) !important" } });
@@ -82,9 +82,10 @@ export default function OrderDetailPage({ id }: { id: number }) {
                 preEvents={co ? [
                   ...(co.requested_at ? [{ id: -101, event_type: "request_sent", description: "The client opened a custom request.", actor_role: "client" as const, created_at: co.requested_at, request: requestDetailsOf(co) }] : []),
                   ...(!(co.offers?.length) && co.offered_at ? [{ id: -102, event_type: "offer_sent", description: "The freelancer sent a custom offer.", actor_role: "freelancer" as const, created_at: co.offered_at }] : []),
-                ] : undefined}
+                ] : jobOriginPreEvents(o.job_origin, "admin")}
                 rounds={co?.offers}
                 roundsViewer="admin"
+                clientNote={o.client_note}
               />
             </div>
           </Panel>
@@ -98,7 +99,7 @@ export default function OrderDetailPage({ id }: { id: number }) {
                   {o.transactions.map((t) => (
                     <tr key={t.id}>
                       <td className={nowrap}>{t.user?.id ? <Link href={`/admin/people/${t.user.id}`} className={cx(row({ gap: 2 }), css({ _hover: { textDecoration: "underline" } }))}><Avatar name={t.user.name} size="xs" seed={t.user.id} /> {t.user.name}</Link> : <span className={text({ tone: 3 })}>—</span>}</td>
-                      <td><p className={text({ tone: 2 })}>{t.description}</p><p className={text({ size: "micro", tone: 3, mono: true })}>{txnMeta(t.type).label} · {dateTime(t.created_at)} · #{t.id}</p></td>
+                      <td><p className={text({ tone: 2 })}>{t.description}</p><p className={text({ size: "micro", tone: 3, mono: true })}>{txnMeta(t.type).label} · {dateTime(t.created_at)} · {txnRef(t)}</p></td>
                       <td className="num"><span className={amt}>{money(t.amount)}</span></td>
                       <td><Pill tone={t.status === "completed" ? "green" : t.status === "pending" ? "amber" : "neutral"}>{t.status === "completed" ? "Completed" : t.status === "pending" ? "Pending" : "Cancelled"}</Pill></td>
                     </tr>

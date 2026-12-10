@@ -20,6 +20,8 @@ interface Props {
   minBudget?: number | null;
   instructions?: string | null;
   responds?: string;
+  /** Opened from the chat: the finish button goes back to the chat, where the offer will show up. */
+  inChat?: boolean;
 }
 
 const panel = css({ borderWidth: "1px", borderStyle: "solid", borderColor: "hairline" });
@@ -75,7 +77,7 @@ const footer = css({
 const footNote = css({ display: "flex", alignItems: "center", gap: "6px", color: "ink3", textStyle: "micro" });
 const actions = css({ display: "flex", gap: "10px" });
 
-export default function RequestCustomOrderDialog({ open, onClose, serviceId, freelancerName, minBudget, instructions, responds }: Props) {
+export default function RequestCustomOrderDialog({ open, onClose, serviceId, freelancerName, minBudget, instructions, responds, inChat }: Props) {
   const router = useRouter();
   const invalidate = useCoInvalidate();
   const [description, setDescription] = useState("");
@@ -140,13 +142,14 @@ export default function RequestCustomOrderDialog({ open, onClose, serviceId, fre
           </div>
           <p className={sentLead}>Your request is on its way to {freelancerName.split(" ")[0]}.</p>
           <p className={sentBody}>
-            {responds ? `They typically respond ${responds}. ` : ""}You&apos;ll get a notification when a custom offer arrives. Nothing is charged until you accept and pay.
+            {responds ? `They typically respond ${responds}. ` : ""}
+            {inChat ? "Their offer will show up in this chat." : "You'll get a notification when a custom offer arrives."} Nothing is charged until you accept and pay.
           </p>
           <button
             type="button"
-            onClick={() => { handleClose(); router.push("/dashboard/client?tab=orders"); }}
+            onClick={() => { handleClose(); if (!inChat) router.push("/dashboard/client?tab=orders"); }}
             className={coBtn({ tone: "black", size: "md", strong: true, full: true })}>
-            View my requests
+            {inChat ? "Back to chat" : "View my requests"}
           </button>
         </div>
       ) : (

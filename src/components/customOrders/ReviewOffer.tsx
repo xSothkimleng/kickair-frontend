@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, Lock, RotateCcw, Shield, Star } from "lucide-react";
 import { css, cx } from "styled-system/css";
@@ -9,7 +9,6 @@ import { api } from "@/lib/api";
 import { CustomOrder } from "@/types/customOrder";
 import { Chip, Money, coAvatar, coBtn, coBtnStart, coCard, coLabel, initials } from "./kit";
 import { useCoInvalidate } from "./hooks";
-import FundMilestoneDialog from "./FundMilestoneDialog";
 import { MONEY, ESCROW_SHORT, escrowSentence } from "@/lib/moneyTerms";
 import { AgreedStrip, ChangedStrip, diffTerms, firstName, roundTitle, termsOf } from "./offerRounds";
 
@@ -72,7 +71,7 @@ const helpNote = css({ textStyle: "micro", color: "ink3", textAlign: "center", m
  * client's own last round, the full terms, and the three ways to answer. Accept pays;
  * a counter keeps the request open; decline ends it.
  */
-export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad = false }: { order: CustomOrder; onChanged: () => void; onCounter: () => void; openPayOnLoad?: boolean }) {
+export default function ReviewOffer({ order, onChanged, onCounter }: { order: CustomOrder; onChanged: () => void; onCounter: () => void }) {
   const invalidate = useCoInvalidate();
   const offer = order.offer;
   const ms = order.milestones;
@@ -84,11 +83,6 @@ export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad
   const first = firstName(freelancerName);
   const expired = !!offer?.expires_at && new Date(offer.expires_at).getTime() < Date.now();
 
-  // "Accept" on the offer card opens the payment step straight away (also when the page
-  // was already showing this offer from the cache when the link was followed).
-  const [fundOpen, setFundOpen] = useState(openPayOnLoad);
-  useEffect(() => { if (openPayOnLoad) setFundOpen(true); }, [openPayOnLoad]);
-  const [submitting, setSubmitting] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const router = useRouter();
@@ -102,21 +96,6 @@ export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad
   const fundedLater = offer.total - payNow;
   const changes = current && previous ? diffTerms(termsOf(previous), termsOf(current)) : [];
   const sentOn = current ? new Date(current.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
-
-  const handleAccept = async () => {
-    setSubmitting(true);
-    setError(null);
-    try {
-      await api.acceptCustomOrder(order.id);
-      await invalidate();
-      setFundOpen(false);
-      onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to accept the offer.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleDecline = async () => {
     // Declining closes the request for good, so it asks first.
@@ -231,7 +210,8 @@ export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad
         </>
       ) : (
         <>
-          <button type="button" onClick={() => setFundOpen(true)} className={coBtn({ tone: "black", size: "xl", strong: true, full: true })}>
+          {/* One checkout for everything (9.1c): top up or pay by bank right there if short. */}
+          <button type="button" onClick={() => router.push(`/checkout/offer/${order.id}`)} className={coBtn({ tone: "black", size: "xl", strong: true, full: true })}>
             <Lock size={20} className={coBtnStart} />
             {MONEY.acceptAndPay}
           </button>
@@ -261,18 +241,6 @@ export default function ReviewOffer({ order, onChanged, onCounter, openPayOnLoad
         {main}
         {asideCol}
       </div>
-      <FundMilestoneDialog
-        open={fundOpen}
-        onClose={() => setFundOpen(false)}
-        milestoneTitle={m1.title}
-        amount={payNow}
-        onConfirm={handleAccept}
-        submitting={submitting}
-        title={MONEY.acceptAndPay}
-        annotation={ESCROW_SHORT}
-        ctaLabel={MONEY.acceptAndPay}
-        error={error}
-      />
     </>
   );
 }

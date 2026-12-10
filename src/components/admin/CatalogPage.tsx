@@ -48,6 +48,8 @@ export default function CatalogPage() {
   const [editing, setEditing] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [del, setDel] = useState<AdminCategory | null>(null);
+  const [delTo, setDelTo] = useState("");
+  const [hide, setHide] = useState<AdminCategory | null>(null);
   const [promote, setPromote] = useState<{ row: UnsortedCategoryRow; name: string; parentId: string } | null>(null);
   const [file, setFile] = useState<{ row: UnsortedCategoryRow; categoryId: string } | null>(null);
   const [skillQ, setSkillQ] = useState("");
@@ -59,7 +61,7 @@ export default function CatalogPage() {
   const parents = cats.filter((c) => c.parent_id === null);
   const realParents = parents.filter((c) => !c.is_catch_all);
   const children = (id: number) => cats.filter((c) => c.parent_id === id);
-  // Services and job posts both count: deleting a category removes whatever is filed under it.
+  // Services and job posts both count, in any status: a category only goes once they have moved elsewhere.
   const own = (c: AdminCategory) => (c.services_count ?? 0) + (c.job_posts_count ?? 0);
   const listings = (c: AdminCategory) => (c.parent_id === null ? children(c.id).reduce((a, x) => a + own(x), own(c)) : own(c));
   const filteredSkills = allSkills.filter((s) => s.expertise_name.toLowerCase().includes(skillQ.trim().toLowerCase()));
@@ -84,10 +86,28 @@ export default function CatalogPage() {
     if (editing == null || !editName.trim()) return;
     if (await run(() => api.updateAdminCategory(editing, { category_name: editName.trim() }), "Renamed.")) setEditing(null);
   };
-  const toggleActive = (c: AdminCategory) => run(() => api.updateAdminCategory(c.id, { is_active: !c.is_active }), c.is_active ? `“${c.category_name}” hidden from the site.` : `“${c.category_name}” is visible again.`);
+  const setActive = (c: AdminCategory) => run(() => api.updateAdminCategory(c.id, { is_active: !c.is_active }), c.is_active ? `“${c.category_name}” hidden from the site.` : `“${c.category_name}” is visible again.`);
+  // Hiding a category that holds listings asks first, so the admin knows those listings stay up.
+  const toggleActive = (c: AdminCategory) => (c.is_active && listings(c) > 0 ? setHide(c) : setActive(c));
+  const confirmHide = async () => {
+    if (hide && (await setActive(hide))) setHide(null);
+  };
+  const openDelete = (c: AdminCategory) => { setDel(c); setDelTo(""); };
   const confirmDelete = async () => {
     if (!del) return;
-    if (await run(() => api.deleteAdminCategory(del.id), `Deleted “${del.category_name}”.`)) setDel(null);
+    const moving = own(del) > 0;
+    if (moving && !delTo) return;
+    setBusy(true);
+    try {
+      const res = await api.deleteAdminCategory(del.id, moving ? Number(delTo) : undefined);
+      await act.mutateAsync({ fn: async () => undefined });
+      const n = res.moved.services + res.moved.job_posts;
+      const to = res.moved_to;
+      const parent = to ? cats.find((c) => c.id === to.parent_id) : undefined;
+      toast(to && n ? `Moved ${n} ${n === 1 ? "listing" : "listings"} to ${parent ? `${parent.category_name} › ` : ""}${to.category_name} and deleted “${del.category_name}”.` : `Deleted “${del.category_name}”.`);
+      setDel(null);
+    } catch (err) { toast(errorMessage(err), "error"); }
+    finally { setBusy(false); }
   };
   const commitSkill = async () => {
     const n = newSkill.trim();
@@ -132,8 +152,8 @@ export default function CatalogPage() {
     const isParent = c.parent_id === null;
     const n = listings(c);
     const kids = isParent ? children(c.id).length : 0;
-    // Deleting a category cascades to its services, so only empty ones can go; the catch-all never goes.
-    const blocked = c.is_catch_all ? "Where unsorted listings land. Can't be deleted" : n > 0 ? "Move its listings first" : kids > 0 ? "Delete its subcategories first" : "Delete";
+    // A group goes only once its subcategories are gone; listings filed under a category move with the delete; the catch-all never goes.
+    const blocked = c.is_catch_all ? "Where unsorted listings land. Can't be deleted" : kids > 0 ? "Delete its subcategories first" : n > 0 ? "Move its listings, then delete" : "Delete";
     return (
       <div className={catRow} data-parent={isParent} data-child={!isParent} data-off={!c.is_active}>
         {isParent ? <ChevronRight size={14} className={css({ color: "var(--td-ink-3)" })} /> : null}
@@ -152,7 +172,7 @@ export default function CatalogPage() {
             <span className="tools">
               {isParent && !c.is_catch_all ? <Btn size="xs" variant="ghost" onClick={() => { setAdding(c.id); setAddName(""); }}><Plus size={12} /> Subcategory</Btn> : null}
               <IconBtn size="sm" title="Rename" onClick={() => { setEditing(c.id); setEditName(c.category_name); }}><Pencil size={14} /></IconBtn>
-              <IconBtn size="sm" title={blocked} disabled={c.is_catch_all || n > 0 || kids > 0} className={disabledBtn} onClick={() => setDel(c)}><Trash2 size={14} /></IconBtn>
+              <IconBtn size="sm" title={blocked} disabled={c.is_catch_all || kids > 0} className={disabledBtn} onClick={() => openDelete(c)}><Trash2 size={14} /></IconBtn>
             </span>
             <button className={toggle} data-on={c.is_active} disabled={busy} title={c.is_active ? "Shown to users" : "Hidden from users"} onClick={() => toggleActive(c)} aria-label="Toggle visibility" />
           </>
@@ -161,14 +181,16 @@ export default function CatalogPage() {
     );
   };
 
-  const shelfOptions = (
+  const shelfOptions = (except?: number) => (
     <>
       <option value="">Choose…</option>
       {realParents.map((p) => (
-        <optgroup key={p.id} label={p.category_name}>{children(p.id).map((c) => <option key={c.id} value={c.id}>{c.category_name}</option>)}</optgroup>
+        <optgroup key={p.id} label={p.category_name}>{children(p.id).filter((c) => c.id !== except).map((c) => <option key={c.id} value={c.id}>{c.category_name}</option>)}</optgroup>
       ))}
     </>
   );
+  const delCount = del ? own(del) : 0;
+  const hideCount = hide ? listings(hide) : 0;
 
   return (
     <div className={page}>
@@ -239,8 +261,17 @@ export default function CatalogPage() {
         </Panel>
       </div>
 
-      <Modal open={!!del} onClose={() => setDel(null)} title={`Delete “${del?.category_name}”?`} description="It's empty, so nothing else is affected. Listings can't be filed under it any more." size="sm"
-        footer={<><Btn variant="ghost" onClick={() => setDel(null)}>Keep it</Btn><Btn variant="danger" disabled={busy} onClick={confirmDelete}>{busy ? "Deleting…" : "Delete"}</Btn></>} />
+      <Modal open={!!del} onClose={() => setDel(null)} title={`Delete “${del?.category_name}”?`} size="sm"
+        description={delCount > 0
+          ? `${delCount} ${delCount === 1 ? "listing is" : "listings are"} filed under it, drafts included. Pick the subcategory they move to; each owner is told. Then the category is deleted.`
+          : "It's empty, so nothing else is affected. Listings can't be filed under it any more."}
+        footer={<><Btn variant="ghost" onClick={() => setDel(null)}>Keep it</Btn><Btn variant="danger" disabled={busy || (delCount > 0 && !delTo)} onClick={confirmDelete}>{busy ? (delCount > 0 ? "Moving…" : "Deleting…") : delCount > 0 ? `Move ${delCount} and delete` : "Delete"}</Btn></>}>
+        {del && delCount > 0 ? <Field label="Move the listings to"><Select autoFocus value={delTo} onChange={(e) => setDelTo(e.target.value)}>{shelfOptions(del.id)}</Select></Field> : null}
+      </Modal>
+
+      <Modal open={!!hide} onClose={() => setHide(null)} title={`Hide “${hide?.category_name}”?`} size="sm"
+        description={`${hideCount} ${hideCount === 1 ? "listing is" : "listings are"} filed under it. Nothing is taken down: live listings can still be found by search, but the category leaves the menus and filters, and owners can't pick it for a new listing.${hide && children(hide.id).length === 0 ? " To move the listings as well, delete the category instead." : ""}`}
+        footer={<><Btn variant="ghost" onClick={() => setHide(null)}>Keep it visible</Btn><Btn variant="primary" disabled={busy} onClick={confirmHide}>{busy ? "Hiding…" : "Hide"}</Btn></>} />
 
       <Modal open={!!promote} onClose={() => setPromote(null)} title={`Make “${promote?.row.label}” a subcategory`} description={promote ? `${listingsNoun(promote.row)} move there and the owners are told.` : undefined} size="sm"
         footer={<><Btn variant="ghost" onClick={() => setPromote(null)}>Cancel</Btn><Btn variant="primary" disabled={!promote || !promote.name.trim() || !promote.parentId || busy} onClick={confirmPromote}>{busy ? "Moving…" : `Create and move ${promote ? totalOf(promote.row) : ""}`}</Btn></>}>
@@ -259,7 +290,7 @@ export default function CatalogPage() {
 
       <Modal open={!!file} onClose={() => setFile(null)} title={`File “${file?.row.label}” under…`} description={file ? `${listingsNoun(file.row)} move to the subcategory you pick and the owners are told.` : undefined} size="sm"
         footer={<><Btn variant="ghost" onClick={() => setFile(null)}>Cancel</Btn><Btn variant="primary" disabled={!file?.categoryId || busy} onClick={confirmFile}>{busy ? "Moving…" : `Move ${file ? totalOf(file.row) : ""}`}</Btn></>}>
-        {file ? <Field label="Subcategory"><Select autoFocus value={file.categoryId} onChange={(e) => setFile({ ...file, categoryId: e.target.value })}>{shelfOptions}</Select></Field> : null}
+        {file ? <Field label="Subcategory"><Select autoFocus value={file.categoryId} onChange={(e) => setFile({ ...file, categoryId: e.target.value })}>{shelfOptions()}</Select></Field> : null}
       </Modal>
     </div>
   );

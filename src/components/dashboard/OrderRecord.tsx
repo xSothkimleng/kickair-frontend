@@ -11,7 +11,7 @@ import {
 import { Spinner } from "@/components/ds";
 import { qk } from "@/lib/queryKeys";
 import { api } from "@/lib/api";
-import { OrderTimelineEvent } from "@/types/order";
+import { JobOrigin, OrderTimelineEvent } from "@/types/order";
 import type { CustomOrderOfferRound } from "@/types/customOrder";
 import { downloadOrderAttachment } from "@/lib/downloadFile";
 import { diffTerms, fmtDays, fmtRevisions, fmtUsdShort, roundTitle, senderLabel, termsOf, type RoundViewer } from "@/components/customOrders/offerRounds";
@@ -42,6 +42,9 @@ const EVENT_STYLE: Record<string, { icon: React.ReactNode; color: string }> = {
   extension_declined:  { icon: <Hourglass size={13} />,     color: "#94A3B8" },
   deadline_reset:      { icon: <CalendarClock size={13} />, color: "#2563EB" },
   review_automatic:    { icon: <Star size={13} />,          color: "#D97706" },
+  // Job orders open with the job post and the proposal (10.6c)
+  job_posted:          { icon: <Receipt size={13} />,       color: "#64748B" },
+  proposal_sent:       { icon: <Tag size={13} />,           color: "#7C3AED" },
 };
 const FALLBACK_STYLE = { icon: <CircleDot size={13} />, color: "#64748B" };
 /** Event types that open an order's story; a log without one gets a synthetic first row. */
@@ -55,6 +58,8 @@ const TITLE_OVERRIDE: Record<string, string> = {
   extension_declined: "More Time Declined",
   deadline_reset: "New Deadline Set",
   review_automatic: "Automatic 5-Star Rating",
+  job_posted: "Job Posted",
+  proposal_sent: "Proposal Sent",
 };
 const titleFor = (t: string) => TITLE_OVERRIDE[t] ?? t.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
@@ -219,6 +224,12 @@ export interface RequestDetails {
   days: number | null;
   brief: string | null;
   attachments: string[];
+  /** Replaces "Budget $X" (a job's budget range, a proposal's price). */
+  budgetLabel?: string;
+  /** One more term on the line, e.g. "Deadline Dec 3". */
+  extra?: string;
+  /** Replaces the "Brief" label (job description, cover letter). */
+  briefLabel?: string;
 }
 /** A pre-order event. The custom request one carries the request itself. */
 export type PreEvent = OrderTimelineEvent & { request?: RequestDetails };
@@ -226,6 +237,40 @@ export type PreEvent = OrderTimelineEvent & { request?: RequestDetails };
 /** The request part of a custom order, from any of the shapes the pages receive it in. */
 export function requestDetailsOf(co: { budget?: string | number | null; desired_timeline_days?: number | null; description?: string | null; attachments?: string[] }): RequestDetails {
   return { budget: co.budget ?? null, days: co.desired_timeline_days ?? null, brief: co.description ?? null, attachments: co.attachments ?? [] };
+}
+
+const stripHtml = (html: string | null | undefined) => (html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+const usd = (v: string | number | null | undefined) => `$${Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+/**
+ * A job order's story before the order existed: the client posted the job, the freelancer
+ * sent a proposal. Placed ahead of "Order Accepted" (10.6c).
+ */
+export function jobOriginPreEvents(origin: JobOrigin | null | undefined, viewer: "client" | "freelancer" | "admin"): PreEvent[] {
+  if (!origin) return [];
+  const { job, proposal } = origin;
+  const hasRange = job.budget_min != null && job.budget_max != null && Number(job.budget_min) !== Number(job.budget_max);
+  const single = job.budget_max ?? job.budget_min;
+  const range = hasRange ? `Budget ${usd(job.budget_min)} – ${usd(job.budget_max)}` : single != null ? `Budget ${usd(single)}` : undefined;
+  const deadline = job.deadline ? `Deadline ${new Date(job.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : undefined;
+  return [
+    {
+      id: -201,
+      event_type: "job_posted",
+      description: viewer === "client" ? `You posted the job "${job.title}".` : `The client posted the job "${job.title}".`,
+      actor_role: "client",
+      created_at: job.created_at,
+      request: { budget: null, days: null, brief: stripHtml(job.description) || null, attachments: [], budgetLabel: range, extra: deadline, briefLabel: "Job description" },
+    },
+    {
+      id: -202,
+      event_type: "proposal_sent",
+      description: viewer === "freelancer" ? "You sent a proposal." : "The freelancer sent a proposal.",
+      actor_role: "freelancer",
+      created_at: proposal.created_at,
+      request: { budget: null, days: proposal.timeline_days, brief: stripHtml(proposal.cover_letter) || null, attachments: [], budgetLabel: `Price ${usd(proposal.price)}`, briefLabel: "Cover letter" },
+    },
+  ];
 }
 
 const termsLineCss = css({ display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "baseline", textStyle: "ui", color: "#334155", fontVariantNumeric: "tabular-nums", mt: "2px" });
@@ -245,12 +290,13 @@ function RequestBox({ data }: { data: RequestDetails }) {
   return (
     <div className={roundBodyCss}>
       <div className={termsLineCss}>
-        {budget > 0 && <span className={termStrong}>Budget {fmtUsdShort(budget)}</span>}
+        {data.budgetLabel ? <span className={termStrong}>{data.budgetLabel}</span> : budget > 0 && <span className={termStrong}>Budget {fmtUsdShort(budget)}</span>}
         {data.days != null && <span>{data.days} {data.days === 1 ? "day" : "days"}</span>}
+        {data.extra && <span>{data.extra}</span>}
       </div>
       {(brief || data.attachments.length > 0) && (
         <div className={roundBoxCss}>
-          {brief && <div><p className={roundBoxLabel}>Brief</p><p className={roundBoxText}>{brief}</p></div>}
+          {brief && <div><p className={roundBoxLabel}>{data.briefLabel ?? "Brief"}</p><p className={roundBoxText}>{brief}</p></div>}
           {data.attachments.length > 0 && (
             <div>
               <p className={roundBoxLabel}>Attachments</p>
@@ -300,6 +346,8 @@ interface RecordRow {
   badge?: string; // "Delivery #2" / "Revision #1"
   description: string | null;
   note?: string | null;
+  /** Shows the note in a labelled box (the buyer's checkout note) instead of as plain text. */
+  noteLabel?: string;
   round?: RoundRowData;
   request?: RequestDetails;
   attachments?: Attachment[];
@@ -324,6 +372,7 @@ export default function OrderRecord({
   caption = "Everything that happened on this order in one timeline: activity, deliveries and revisions.",
   embedded = false,
   showEvidence = false,
+  clientNote,
 }: {
   /** Absent on the negotiation page, where no order exists yet: only the rounds and pre-events show. */
   orderId?: number;
@@ -350,6 +399,8 @@ export default function OrderRecord({
    * files attached when a dispute was opened. The admin dispute page reads evidence here.
    */
   showEvidence?: boolean;
+  /** The buyer's optional "Note for the freelancer" from checkout, shown on the order's first row. */
+  clientNote?: string | null;
 }) {
   // The event log lives in React Query under the orders prefix, so every
   // `invalidateQueries({ queryKey: qk.orders.all() })` — after a party acts on the
@@ -376,10 +427,12 @@ export default function OrderRecord({
   // matching event (both lists are append-only, so positional matching holds).
   const baseEvents: PreEvent[] = [...(preEvents ?? []), ...startRow, ...events];
 
+  const noteAt = clientNote?.trim() ? baseEvents.findIndex((e) => START_EVENTS.has(e.event_type)) : -1;
+
   let dIdx = 0;
   let rIdx = 0;
   let disputeNo = 0; // disputes are numbered per order in the order they were opened
-  const rows: RecordRow[] = baseEvents.map((e) => {
+  const rows: RecordRow[] = baseEvents.map((e, ei) => {
     const row: RecordRow = {
       key: `ev-${e.id}`,
       at: e.created_at,
@@ -389,6 +442,10 @@ export default function OrderRecord({
       actor: e.actor_role,
       request: e.request,
     };
+    if (ei === noteAt) {
+      row.note = clientNote!.trim();
+      row.noteLabel = roundsViewer === "client" ? "Your note for the freelancer" : "Note from the client";
+    }
     if (e.event_type === "dispute_opened") disputeNo += 1;
     // An admin "continue" decision: titled by the dispute it answers, with the
     // feedback shown as a note. Only a true ending produces a "Dispute Resolved" row.
@@ -512,11 +569,15 @@ export default function OrderRecord({
                   )}
                   {row.request && <RequestBox data={row.request} />}
                   {row.round && <RoundTerms data={row.round} />}
-                  {row.note && (
+                  {row.note && row.noteLabel ? (
+                    <div className={roundBoxCss}>
+                      <div><p className={roundBoxLabel}>{row.noteLabel}</p><p className={roundBoxText}>{row.note}</p></div>
+                    </div>
+                  ) : row.note ? (
                     <p className={noteCss}>
                       {row.note}
                     </p>
-                  )}
+                  ) : null}
                   {!!row.attachments?.length && (
                     <div className={attachListCss}>
                       {row.attachments.map((f, fi) => <AttachmentRow key={fi} file={f} orderId={orderId ?? 0} />)}

@@ -85,6 +85,7 @@ const availableRow = css({
   borderRadius: "cardSm",
   mb: "22px",
 });
+const everythingText = css({ textStyle: "ui", color: "ink2", pb: "20px" });
 const availableLabel = css({ textStyle: "ui", color: "ink2" });
 const availableValue = css({ fontVariantNumeric: "tabular-nums", textStyle: "title", fontWeight: 600, color: "ink" });
 const fieldLabelCss = css({ display: "block", textStyle: "ui", fontWeight: 500, color: "ink2", mb: "7px" });
@@ -137,11 +138,14 @@ export default function WithdrawDialog({
   onClose,
   available,
   onSuccess,
+  everything = false,
 }: {
   open: boolean;
   onClose: () => void;
   available: number;
   onSuccess?: () => void;
+  /** A banned account (13.3): the whole balance in one go, no amount to type and no $1 minimum. */
+  everything?: boolean;
 }) {
   const qc = useQueryClient();
   const [amount, setAmount] = useState("");
@@ -162,8 +166,8 @@ export default function WithdrawDialog({
     }
   }, [open]);
 
-  const amt = parseMoney(amount) ?? 0;
-  const valid = amt >= 1 && amt <= available;
+  const amt = everything ? available : parseMoney(amount) ?? 0;
+  const valid = everything ? available > 0 : amt >= 1 && amt <= available;
 
   const submit = async () => {
     if (!valid) {
@@ -223,7 +227,7 @@ export default function WithdrawDialog({
           <div className={headerCss}>
             <div>
               <Annot>Wallet withdrawal · manual payout</Annot>
-              <Dialog.Title className={titleCss}>Withdraw funds</Dialog.Title>
+              <Dialog.Title className={titleCss}>{everything ? "Withdraw everything" : "Withdraw funds"}</Dialog.Title>
             </div>
             <Dialog.CloseTrigger asChild>
               <button type='button' aria-label='Close' disabled={submitting} className={closeBtn}>
@@ -238,18 +242,24 @@ export default function WithdrawDialog({
               <p className={availableValue}>{fmtUsd(available)}</p>
             </div>
 
-            <FieldLabel>Amount (USD)</FieldLabel>
-            <div className={amt > available ? amountFieldTight : amountField}>
-              <CurrencyInput
-                placeholder='0.00'
-                value={amount}
-                onChange={(v) => {
-                  setAmount(v);
-                  setError(null);
-                }}
-              />
-            </div>
-            {amt > available && <p className={overspendText}>Amount exceeds your available balance.</p>}
+            {everything ? (
+              <div className={everythingText}>Your whole balance is withdrawn in one go.</div>
+            ) : (
+              <>
+                <FieldLabel>Amount (USD)</FieldLabel>
+                <div className={amt > available ? amountFieldTight : amountField}>
+                  <CurrencyInput
+                    placeholder='0.00'
+                    value={amount}
+                    onChange={(v) => {
+                      setAmount(v);
+                      setError(null);
+                    }}
+                  />
+                </div>
+                {amt > available && <p className={overspendText}>Amount exceeds your available balance.</p>}
+              </>
+            )}
 
             <FieldLabel>Payout destination</FieldLabel>
             <div className={destList}>

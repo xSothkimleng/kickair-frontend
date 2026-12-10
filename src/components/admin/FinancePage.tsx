@@ -1,15 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { css, cx } from "styled-system/css";
-import { Check, Download, Wallet } from "lucide-react";
+import { Check, Download, Search, Wallet } from "lucide-react";
 import { api, type AdminTransaction } from "@/lib/api";
 import { useCommissionRate } from "@/hooks/useCommissionRate";
 import { useAdminAction, useFinanceStats, useTransactions, useWithdrawals } from "./queries";
 import { useToast } from "./toast";
-import { Avatar, Btn, EmptyState, ErrorState, Field, Input, Loading, Modal, Pager, Panel, Pill, Segmented, Select, Tabs, Textarea, page, PageHeader, row, table, text, stack } from "./ui";
-import { ago, dateTime, errorMessage, money, waiting } from "./format";
+import { Avatar, Btn, EmptyState, ErrorState, Field, Input, Loading, Modal, Pager, Panel, Pill, Segmented, Select, Tabs, Textarea, page, PageHeader, row, searchWrap, table, text, stack } from "./ui";
+import { ago, dateTime, errorMessage, money, orderRef, txnRef, waiting } from "./format";
 import { payoutLabel, txnLabel, txnMeta } from "./labels";
 
 type PayoutFilter = "pending" | "completed" | "cancelled";
@@ -39,6 +39,8 @@ export default function FinancePage() {
   const [payoutPage, setPayoutPage] = useState(1);
   const [type, setType] = useState("");
   const [txnPage, setTxnPage] = useState(1);
+  const [txnQ, setTxnQ] = useState("");
+  const [txnSearch, setTxnSearch] = useState("");
   const [reject, setReject] = useState<{ id: number; note: string } | null>(null);
   const [paying, setPaying] = useState<{ payout: AdminTransaction; reference: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -46,7 +48,9 @@ export default function FinancePage() {
   const stats = useFinanceStats();
   const rate = useCommissionRate();
   const payouts = useWithdrawals(pf, payoutPage, tab === "payouts");
-  const txns = useTransactions(type, txnPage, tab === "transactions");
+  // Debounce typing so every keystroke doesn't hit the API.
+  useEffect(() => { const t = setTimeout(() => { setTxnSearch(txnQ.trim()); setTxnPage(1); }, 300); return () => clearTimeout(t); }, [txnQ]);
+  const txns = useTransactions(type, txnPage, tab === "transactions", undefined, txnSearch);
   const approve = useAdminAction(({ id, reference }: { id: number; reference: string }) => api.approveWithdrawal(id, reference));
   const rejectPayout = useAdminAction(({ id, note }: { id: number; note: string }) => api.rejectWithdrawal(id, note));
 
@@ -58,7 +62,7 @@ export default function FinancePage() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const { blob, filename } = await api.exportAdminTransactions(type || undefined);
+      const { blob, filename } = await api.exportAdminTransactions(type || undefined, txnSearch || undefined);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -136,8 +140,11 @@ export default function FinancePage() {
       ) : (
         <>
           <div className={cx(row({ between: true }), css({ mb: "14px" }))}>
-            <div className={row({ gap: 2 })}>
-              <span className={text({ size: "meta", tone: 2 })}>Type</span>
+            <div className={row({ gap: 2, wrap: true })}>
+              <div className={cx(searchWrap, css({ w: "300px" }))}>
+                <Search size={15} />
+                <Input placeholder="Order, TXN number, name or email" value={txnQ} onChange={(e) => setTxnQ(e.target.value)} />
+              </div>
               <Select value={type} onChange={(e) => { setType(e.target.value); setTxnPage(1); }} className={css({ w: "180px" })}>
                 <option value="">All types</option>
                 {Object.keys(txnLabel).map((t) => <option key={t} value={t}>{txnLabel[t]!.label}</option>)}
@@ -145,20 +152,20 @@ export default function FinancePage() {
             </div>
             <div className={row({ gap: 3 })}>
               {txns.data ? <span className={text({ size: "meta", tone: 3 })}>{txns.data.data.meta.total.toLocaleString("en-US")} transactions</span> : null}
-              {/* Every row with every detail, for analysing in Excel (follows the Type filter). */}
+              {/* Every row with every detail, for analysing in Excel (follows the search and the Type filter). */}
               <Btn size="sm" disabled={exporting} onClick={handleExport}>
                 {exporting ? "Preparing…" : <><Download size={14} />Export to Excel</>}
               </Btn>
             </div>
           </div>
           <Panel>
-            {txns.isLoading ? <Loading /> : txns.isError ? <ErrorState onRetry={() => txns.refetch()} /> : trow.length === 0 ? <EmptyState icon={<Wallet size={20} />} title="No transactions" body="Wallet movements appear here as orders are paid and completed." /> : (
+            {txns.isLoading ? <Loading /> : txns.isError ? <ErrorState onRetry={() => txns.refetch()} /> : trow.length === 0 ? (txnSearch || type ? <EmptyState icon={<Search size={20} />} title="Nothing matches" body="Try an order number (ORD-000040), a transaction number (TXN-000123) or a name, or clear the Type filter." /> : <EmptyState icon={<Wallet size={20} />} title="No transactions" body="Wallet movements appear here as orders are paid and completed." />) : (
               <table className={table}>
                 <thead><tr><th>When</th><th>Person</th><th>Description</th><th>Type</th><th className="num">Amount</th><th>Status</th></tr></thead>
                 <tbody>
                   {trow.map((t) => (
                     <tr key={t.id}>
-                      <td><p className={text({ weight: 500 })}>{dateTime(t.created_at)}</p><p className={text({ size: "micro", tone: 3, mono: true })}>#{t.id}{t.order_id ? <> · <Link href={`/admin/orders/${t.order_id}`} className={css({ _hover: { textDecoration: "underline" } })}>order #{t.order_id}</Link></> : null}</p></td>
+                      <td><p className={text({ weight: 500 })}>{dateTime(t.created_at)}</p><p className={text({ size: "micro", tone: 3, mono: true })}>{txnRef(t)}{t.follows_reference ? <> · for {t.follows_reference}</> : null}{t.order_id ? <> · <Link href={`/admin/orders/${t.order_id}`} className={css({ _hover: { textDecoration: "underline" } })}>{orderRef(t.order_id)}</Link></> : null}</p></td>
                       <td>{t.user?.id ? <Link href={`/admin/people/${t.user.id}`} className={cx(row({ gap: 2 }), css({ _hover: { textDecoration: "underline" } }))}><Avatar name={t.user.name} size="xs" seed={t.user.id} /> {t.user.name}</Link> : <span className={text({ tone: 3 })}>—</span>}</td>
                       <td><span className={text({ tone: 2 })}>{t.description}</span></td>
                       <td><Pill tone={txnMeta(t.type).tone}>{txnMeta(t.type).label}</Pill></td>

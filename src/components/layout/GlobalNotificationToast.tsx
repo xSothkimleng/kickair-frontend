@@ -90,6 +90,12 @@ export default function GlobalNotificationToast() {
       triggerMessageRefresh();
     });
 
+    // An admin suspended, banned, locked out or lifted this account (13.3): re-read it,
+    // so an open tab switches to the right wall without a refresh.
+    channel.listen(".account.restriction", () => {
+      refreshUser();
+    });
+
     return () => {
       try { echo.leave(`private-user.${userId}`); } catch {}
     };

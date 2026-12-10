@@ -260,8 +260,9 @@ export default function ServicesContent() {
         </div>
       </BareModal>
 
-      {/* Drafts — private, never reviewed or public until published */}
-      {drafts.length > 0 && (
+      {/* Drafts — private, never reviewed or public until published. Always shown (with 0)
+          so freelancers know drafts exist and that "Save as draft / Delist" puts a live service here. */}
+      {!loading && !error && (
         <div className={sectionCard}>
           <div className={draftsHeader}>
             <p className={draftsTitle}>Drafts</p>
@@ -270,9 +271,11 @@ export default function ServicesContent() {
             </div>
           </div>
           <p className={draftsSub}>
-            Only you can see these. Continue editing and publish when you&apos;re ready for admin review.
+            {drafts.length > 0
+              ? <>Only you can see these. Continue editing and publish when you&apos;re ready for admin review.</>
+              : <>No drafts. Services you save as a draft or delist wait here, and only you can see them.</>}
           </p>
-          <div className={cardList}>
+          {drafts.length > 0 && <div className={cardList}>
             {drafts.map(draft => (
               <DraftCard
                 key={draft.id}
@@ -281,7 +284,7 @@ export default function ServicesContent() {
                 onDelete={() => setDeleteTarget(draft)}
               />
             ))}
-          </div>
+          </div>}
         </div>
       )}
     </div>

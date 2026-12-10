@@ -14,12 +14,22 @@ interface UseChatReturn {
   markAsRead: () => Promise<void>;
 }
 
-export function useChat(conversationId: number | null): UseChatReturn {
+/**
+ * Messages of one conversation: loads, sends, marks read, and follows the
+ * conversation's private channel. `onUpdated` runs when the API says something
+ * around the chat changed (a custom-offer round, an order step), so the caller
+ * can refresh its cards without waiting for the next poll.
+ */
+export function useChat(conversationId: number | null, onUpdated?: () => void): UseChatReturn {
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const channelRef = useRef<ReturnType<ReturnType<typeof getEcho>["private"]> | null>(null);
+  const onUpdatedRef = useRef(onUpdated);
+  useEffect(() => {
+    onUpdatedRef.current = onUpdated;
+  }, [onUpdated]);
 
   // Fetch messages
   const fetchMessages = useCallback(async () => {
@@ -126,6 +136,9 @@ export function useChat(conversationId: number | null): UseChatReturn {
           }
           return [...prev, event.message];
         });
+      });
+      channel.listen(".conversation.updated", () => {
+        onUpdatedRef.current?.();
       });
     } catch (err) {
       console.error("Failed to subscribe to conversation channel:", err);

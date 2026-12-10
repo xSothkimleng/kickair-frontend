@@ -397,24 +397,9 @@ export default function JobOverviewPage() {
     load();
   }, [jobId, page]);
 
-  const refresh = async () => {
-    const [jobData, proposalsData] = await Promise.all([api.getJobPost(jobId), api.getJobProposals(jobId, page)]);
-    setJob(jobData);
-    setProposals(proposalsData.data);
-  };
 
-  const handleAccept = async (p: Proposal) => {
-    setActionId(p.id);
-    setActionError(null);
-    try {
-      await api.approveProposal(p.id);
-      await refresh();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to accept proposal.");
-    } finally {
-      setActionId(null);
-    }
-  };
+  // One checkout for everything (10.6b): the client pays (or tops up) on the shared checkout page.
+  const handleAccept = (p: Proposal) => router.push(`/checkout/proposal/${p.id}`);
   const handleReject = async (p: Proposal) => {
     setActionId(p.id);
     setActionError(null);
